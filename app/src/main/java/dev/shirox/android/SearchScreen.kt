@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -45,7 +44,8 @@ fun SearchScreen(open: (Screen) -> Unit) {
     }
     val field = remember { FocusRequester() }
     var manga by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { if (!manga) field.requestFocus() }
+    // Coming back to results, the keyboard would cover them.
+    LaunchedEffect(Unit) { if (!manga && text.isEmpty()) field.requestFocus() }
 
     Column(Modifier.systemBarsPadding()) {
         Row(Modifier.padding(start = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
@@ -64,7 +64,7 @@ fun SearchScreen(open: (Screen) -> Unit) {
             placeholder = { Text(stringResource(R.string.search_placeholder)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { query = text.trim() }),
+            keyboardActions = searchActions { query = text.trim() },
             modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(field),
         )
         if (query.isNotEmpty()) {

@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -198,7 +197,7 @@ fun LinkMangaScreen(moduleId: String, manga: SearchItem, done: () -> Unit) {
             onValueChange = { text = it },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { query = text.trim() }),
+            keyboardActions = searchActions { query = text.trim() },
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
         val results by load("linkSearch:$query") { Core.anilist.searchManga(query) }

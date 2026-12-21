@@ -194,7 +194,10 @@ object Downloads {
     fun resume() {
         manager.resumeDownloads()
         // Until it has read its list, onInitialized comes back here.
-        if (!manager.isInitialized || manager.currentDownloads.isEmpty()) return
+        if (manager.isInitialized && manager.currentDownloads.isNotEmpty()) startService()
+    }
+
+    private fun startService() {
         try {
             DownloadService.start(app, DownloadsService::class.java)
         } catch (e: IllegalStateException) {
@@ -303,8 +306,10 @@ object Downloads {
         queue(DownloadRequest.Builder("chapter:$moduleId:${chapter.href}", Uri.parse(chapter.href)).setData(Saved.Chapter(moduleId, manga, chapter).toJson().toByteArray()).build())
 
     private fun queue(request: DownloadRequest) {
+        manager.resumeDownloads()
         manager.addDownload(request)
-        resume()
+        // Not through resume: the manager lists the download only a moment later.
+        startService()
     }
 
     fun remove(id: String) = manager.removeDownload(id)

@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.net.Uri
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -129,6 +131,16 @@ fun <T> LoadView(state: Load<T>, content: @Composable (T) -> Unit) {
 
 /** Opens a screen, from views too deep to be handed the function. */
 val LocalOpen = staticCompositionLocalOf<(Screen) -> Unit> { {} }
+
+/** Searches, and puts the keyboard away so the results can be seen. */
+@Composable
+fun searchActions(search: () -> Unit): KeyboardActions {
+    val keyboard = LocalSoftwareKeyboardController.current
+    return KeyboardActions(onSearch = {
+        search()
+        keyboard?.hide()
+    })
+}
 
 @Composable
 fun isTv(): Boolean = LocalConfiguration.current.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION

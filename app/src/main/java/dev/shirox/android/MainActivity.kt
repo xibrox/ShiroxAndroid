@@ -1,5 +1,7 @@
 package dev.shirox.android
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -10,11 +12,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import dev.shirox.core.Media
 import dev.shirox.core.SearchItem
 import dev.shirox.core.StreamResult
@@ -81,6 +86,13 @@ fun ShiroxApp() {
         stack[stack.lastIndex] = it
     }
     BackHandler(enabled = stack.size > 1) { back() }
+
+    // As on the iPhone, only the player and the reader turn with the phone. Tablets and TVs do as they like.
+    val activity = LocalContext.current as Activity
+    val upright = !isTv() && LocalConfiguration.current.smallestScreenWidthDp < 600 && stack.last() !is Screen.Player && stack.last() !is Screen.Reader
+    LaunchedEffect(upright) {
+        activity.requestedOrientation = if (upright) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
 
     MaterialTheme(colorScheme = colors) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

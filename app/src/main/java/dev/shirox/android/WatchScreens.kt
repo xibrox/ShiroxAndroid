@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -104,7 +103,7 @@ fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: 
             placeholder = if (manga) { { Text(stringResource(R.string.search_placeholder_manga)) } } else null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { query = text.trim() }),
+            keyboardActions = searchActions { query = text.trim() },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
         if (query.isEmpty()) return@Column

@@ -21,6 +21,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -78,6 +81,9 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
             .build()
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(if (download != null) Downloads.cached(stream) else httpFor(stream)))
+            // Other apps' sound stops for the episode, a call pauses it, and so does unplugging the headphones.
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
             .build()
             .apply {
                 // Within the last 30 s counts as finished, so starting over beats resuming at the credits.
@@ -86,6 +92,10 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
                 // Some hosts serve HLS playlists under another name (".txt"); when the file isn't
                 // a format ExoPlayer knows, try it once as HLS.
                 addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        view?.keepScreenOn = isPlaying
+                    }
+
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_ENDED && Settings.autoNextEpisode) finished()
                     }
@@ -125,6 +135,12 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
         }
     }
 
+    // Out of sight there is nothing to stop the sound with, and the app may be closed without a word.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        player.pause()
+        save()
+    }
+
     DisposableEffect(Unit) {
         // Full screen while playing; the bars come back when leaving the player.
         val window = (context as Activity).window
@@ -143,7 +159,6 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
             PlayerView(it).apply {
                 view = this
                 this.player = player
-                keepScreenOn = true
                 setShowSubtitleButton(true)
                 isFocusable = true
                 // Hiding the controls drops the focused button, and focus would fall back to the
