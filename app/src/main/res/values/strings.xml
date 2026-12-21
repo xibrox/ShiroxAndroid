@@ -101,6 +101,7 @@
     <string name="list_loading">Loading…</string>
     <string name="list_failed">Couldn\'t load your list entry. Retry</string>
     <string name="list_progress">Episode</string>
+    <string name="list_progress_chapter">Chapter</string>
     <string name="error_site_check">%1$s wants to check that you\'re human before this module can use it.</string>
     <string name="check_open">Open the Check</string>
     <string name="check_hint">Complete the check on %1$s. This page closes by itself once you\'re through.</string>

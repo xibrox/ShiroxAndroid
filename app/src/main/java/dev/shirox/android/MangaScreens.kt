@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,13 +42,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.shirox.core.ListStatus
 import dev.shirox.core.MangaChapter
 import dev.shirox.core.MangaLink
 import dev.shirox.core.Media
 import dev.shirox.core.ReadingProgress
 import dev.shirox.core.SearchItem
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 internal fun chaptersOf(module: InstalledModule, manga: SearchItem) =
     Modules.ask(module) { it.chapters(manga.href) }.distinctBy { it.href }
@@ -116,12 +114,10 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
             val signedIn = Account.current != null
             val link = if (signedIn) load(Account.linkKey(moduleId, manga)) { listOfNotNull(Account.mangaLink(moduleId, manga)) }.value else null
             val anilistId = (link as? Load.Ready)?.value?.firstOrNull()?.anilistId
-            // Asked again on each visit, since it also changes elsewhere. Until it's known, or without
-            // it, the button goes by what was read here.
-            var tracked by remember(anilistId) { mutableIntStateOf(0) }
-            LaunchedEffect(anilistId) {
-                if (anilistId != null) tracked = withContext(Dispatchers.IO) { Account.chaptersRead(anilistId) }
-            }
+            val entry = anilistId?.let { listEntry(it) }
+            // Until it's known, or without it, the button goes by what was read here. Reading starts
+            // over once it's completed.
+            val tracked = (entry as? Load.Ready)?.value?.takeIf { it.status != ListStatus.COMPLETED }?.progress ?: 0
             val next = nextToRead(list, place, read, tracked)
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(240.dp),
@@ -140,6 +136,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
                                 }
                             }
                             if (link != null) TrackingButton(link) { open(Screen.LinkManga(moduleId, manga)) }
+                            if (entry != null) ListEntryButton(entry, anilistId, manga.title, (entry as? Load.Ready)?.value?.chapters, manga = true)
                             (about as? Load.Ready)?.value?.let { details ->
                                 if (details.tags.isNotEmpty()) {
                                     Text(details.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)

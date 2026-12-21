@@ -47,7 +47,7 @@ fun progressLabel(progress: Int, total: Int?): String =
     total?.let { stringResource(R.string.library_progress, progress, it) } ?: progress.toString()
 
 /** Manga is read, not watched. */
-private fun statusName(status: ListStatus, manga: Boolean) = when {
+fun statusName(status: ListStatus, manga: Boolean) = when {
     manga && status == ListStatus.CURRENT -> R.string.library_reading
     manga && status == ListStatus.REPEATING -> R.string.library_rereading
     else -> statusNames.getValue(status)

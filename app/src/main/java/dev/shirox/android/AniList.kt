@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -100,8 +101,11 @@ object Account {
         clearWebSession()
     }
 
-    /** Where [Core.cached] keeps a show's place on the list. */
-    fun entryKey(mediaId: Long) = "entry:$mediaId"
+    /** Starts a page's visit to an entry, forgetting the last one: where [Core.cached] keeps what is asked for it. */
+    fun visitEntry(mediaId: Long): String {
+        sent.remove(mediaId)
+        return "entry:$mediaId".also { Core.forget(it) }
+    }
 
     // These block: call them off the main thread, and only when signed in.
 
@@ -109,23 +113,18 @@ object Account {
 
     fun listState(mediaId: Long): ListState = signedIn { Core.anilist.listState(it, mediaId) }
 
-    /** How far the list says a manga was read; 0 once it's completed, as reading then starts over, or if AniList can't be asked. */
-    fun chaptersRead(mediaId: Long): Int = try {
-        listState(mediaId).let { if (it.status == ListStatus.COMPLETED) 0 else it.progress }
-    } catch (e: Exception) {
-        Log.w("Shirox", "Reading a manga's AniList progress failed", e)
-        0
-    }
-
     fun saveEntry(mediaId: Long, status: ListStatus, progress: Int) {
         signedIn { Core.anilist.saveEntry(it, mediaId, status, progress, null) }
-        forgetEntry(mediaId)
+        changed(mediaId, status, progress)
     }
 
-    /** After a change, so the library and the show's page read it again. */
-    private fun forgetEntry(mediaId: Long) {
+    /** What was sent since a page last asked, so it shows a change made while it was open. */
+    val sent = mutableStateMapOf<Long, Pair<ListStatus, Int>>()
+
+    private fun changed(mediaId: Long, status: ListStatus, progress: Int) {
+        sent[mediaId] = status to progress
+        // So the library reads it again.
         forgetLists()
-        Core.forget(entryKey(mediaId))
     }
 
     private fun <T> signedIn(call: (String) -> T): T {
@@ -210,7 +209,7 @@ object Account {
             val result = sending.withLock { call() }
             Log.i("Shirox", "AniList $what: $result")
             if (result is TrackResult.Saved) {
-                forgetEntry(id)
+                changed(id, result.status, result.progress)
                 toast(app.getString(saved, result.progress))
             }
         } catch (e: AniListException.TokenRejected) {

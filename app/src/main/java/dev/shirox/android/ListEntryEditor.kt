@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -34,34 +35,40 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.shirox.core.ListState
 import dev.shirox.core.ListStatus
-import dev.shirox.core.Media
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Where the show is on the user's AniList list; opens the editor. */
+/** Where a show or manga is on the user's AniList list, asked on each visit since it also changes elsewhere. */
 @Composable
-fun ListEntryButton(media: Media) {
-    val loaded by load(Account.entryKey(media.id)) { Account.listState(media.id) }
-    var saved by remember { mutableStateOf<ListState?>(null) }
+fun listEntry(mediaId: Long): Load<ListState> {
+    val key = remember(mediaId) { Account.visitEntry(mediaId) }
+    val loaded = load(key) { Account.listState(mediaId) }.value
+    val (status, progress) = Account.sent[mediaId] ?: return loaded
+    return if (loaded is Load.Ready) Load.Ready(loaded.value.copy(status = status, progress = progress)) else loaded
+}
+
+/** Shows [entry] and opens its editor. [total] is how many episodes or chapters there are, if known. */
+@Composable
+fun ListEntryButton(entry: Load<ListState>, mediaId: Long, title: String, total: Int?, manga: Boolean) {
     var editing by remember { mutableStateOf(false) }
-    when (val entry = loaded) {
+    when (entry) {
         Load.Loading -> OutlinedButton(onClick = {}, enabled = false) { Text(stringResource(R.string.list_loading)) }
         // Not shown as "Add to List": saving over an entry that couldn't be read would lose it.
         is Load.Failed -> OutlinedButton(onClick = entry.retry, modifier = Modifier.focusRing()) { Text(stringResource(R.string.list_failed)) }
         is Load.Ready -> {
-            val state = saved ?: entry.value
+            val state = entry.value
             OutlinedButton(onClick = { editing = true }, modifier = Modifier.focusRing()) {
                 val status = state.status
                 Text(
                     when {
                         status == null -> stringResource(R.string.list_add)
-                        else -> stringResource(R.string.list_state, stringResource(statusNames.getValue(status)), progressLabel(state.progress, media.episodes))
+                        else -> stringResource(R.string.list_state, stringResource(statusName(status, manga)), progressLabel(state.progress, total))
                     },
                 )
             }
-            if (editing) ListEntryEditor(media, state, { saved = it }) { editing = false }
+            if (editing) ListEntryEditor(mediaId, title, total, manga, state) { editing = false }
         }
     }
 }
@@ -69,31 +76,31 @@ fun ListEntryButton(media: Media) {
 /** Never disabled at the ends: a remote would lose its place when the focused button goes. */
 @Composable
 private fun StepButton(label: String, step: () -> Unit) {
-    FilledTonalButton(onClick = step, modifier = Modifier.focusRing()) { Text(label) }
+    // Narrower than usual, so four of them fit next to the number.
+    FilledTonalButton(onClick = step, modifier = Modifier.focusRing(), contentPadding = PaddingValues(horizontal = 12.dp)) { Text(label, maxLines = 1) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ListEntryEditor(media: Media, state: ListState, saved: (ListState) -> Unit, close: () -> Unit) {
+private fun ListEntryEditor(mediaId: Long, title: String, total: Int?, manga: Boolean, state: ListState, close: () -> Unit) {
     var status by remember { mutableStateOf(state.status ?: ListStatus.PLANNING) }
     var progress by remember { mutableIntStateOf(state.progress) }
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
     val scope = rememberCoroutineScope()
-    val most = media.episodes ?: 9999
+    val most = total ?: 9999
     // On a TV the field opens the keyboard and traps the arrow keys, so there it only shows the
     // number, and long shows get bigger steps instead of typing.
     val isTv = isTv()
     val steps = if (isTv && most > 26) listOf(1, 10) else listOf(1)
 
     fun save() {
-        val entry = state.copy(status = status, progress = if (status == ListStatus.COMPLETED) media.episodes ?: progress else progress)
+        val reached = if (status == ListStatus.COMPLETED) total ?: progress else progress
         saving = true
         failure = null
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { Account.saveEntry(media.id, status, entry.progress) }
-                saved(entry)
+                withContext(Dispatchers.IO) { Account.saveEntry(mediaId, status, reached) }
                 close()
             } catch (e: CancellationException) {
                 throw e
@@ -108,15 +115,15 @@ private fun ListEntryEditor(media: Media, state: ListState, saved: (ListState) -
     AlertDialog(
         // Closing halfway through would hide whether it was saved.
         onDismissRequest = { if (!saving) close() },
-        title = { Text(media.title.display()) },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    statusNames.forEach { (s, name) ->
+                    statusNames.keys.forEach { s ->
                         FilterChip(
                             selected = s == status,
                             onClick = { status = s },
-                            label = { Text(stringResource(name)) },
+                            label = { Text(stringResource(statusName(s, manga))) },
                             modifier = Modifier.focusRing(RoundedCornerShape(8.dp)),
                         )
                     }
@@ -131,7 +138,7 @@ private fun ListEntryEditor(media: Media, state: ListState, saved: (ListState) -
                         OutlinedTextField(
                             value = progress.toString(),
                             onValueChange = { typed -> progress = (typed.filter { it in '0'..'9' }.take(4).toIntOrNull() ?: 0).coerceAtMost(most) },
-                            label = { Text(stringResource(R.string.list_progress)) },
+                            label = { Text(stringResource(if (manga) R.string.list_progress_chapter else R.string.list_progress)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.width(110.dp).focusProperties { canFocus = !isTv },
