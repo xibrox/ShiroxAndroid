@@ -36,6 +36,7 @@ import dev.shirox.core.SearchItem
 import dev.shirox.core.WatchProgress
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,7 +44,11 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun HomeScreen(open: (Screen) -> Unit) {
     val feed by load("home") { Core.anilist.homeFeed() }
-    LoadView(feed) { home ->
+    val state = feed
+    if (state is Load.Loading) {
+        LoadView(state) {}
+    } else {
+        // What was downloaded or started stays in reach when AniList isn't.
         LazyColumn(Modifier.systemBarsPadding()) {
             item {
                 Row(
@@ -52,7 +57,11 @@ fun HomeScreen(open: (Screen) -> Unit) {
                 ) {
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.weight(1f))
-                    // Icons, so all three fit on a narrow phone.
+                    // Icons, so they all fit on a narrow phone.
+                    if (!Downloads.isEmpty()) {
+                        FilledTonalIconButton(onClick = { open(Screen.Downloads) }, modifier = Modifier.focusRing()) { Icon(painterResource(R.drawable.ic_download), stringResource(R.string.downloads_title)) }
+                        Spacer(Modifier.width(12.dp))
+                    }
                     if (Account.current != null) {
                         FilledTonalIconButton(onClick = {
                             // Fetched again on each visit, since the lists also change elsewhere.
@@ -68,11 +77,14 @@ fun HomeScreen(open: (Screen) -> Unit) {
             }
             item { ContinueRow(open) }
             item { ReadingRow(open) }
-            item { MediaRow(stringResource(R.string.home_trending), home.trending, open) }
-            item { MediaRow(stringResource(R.string.home_this_season), home.seasonal, open) }
-            item { MediaRow(stringResource(R.string.home_last_season), home.lastSeason, open) }
-            item { MediaRow(stringResource(R.string.home_popular), home.popular, open) }
-            item { MediaRow(stringResource(R.string.home_top_rated), home.topRated, open) }
+            if (state is Load.Failed) item { ErrorView(state.error, state.retry) }
+            (state as? Load.Ready)?.value?.let { home ->
+                item { MediaRow(stringResource(R.string.home_trending), home.trending, open) }
+                item { MediaRow(stringResource(R.string.home_this_season), home.seasonal, open) }
+                item { MediaRow(stringResource(R.string.home_last_season), home.lastSeason, open) }
+                item { MediaRow(stringResource(R.string.home_popular), home.popular, open) }
+                item { MediaRow(stringResource(R.string.home_top_rated), home.topRated, open) }
+            }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
@@ -142,7 +154,7 @@ private fun ReadingRow(open: (Screen) -> Unit) {
 }
 
 @Composable
-private fun RemoveDialog(title: String, note: String, dismiss: () -> Unit, remove: () -> Unit) {
+fun RemoveDialog(title: String, note: String, dismiss: () -> Unit, remove: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },

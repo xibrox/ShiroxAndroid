@@ -84,9 +84,10 @@ object Core {
     suspend fun <T : Any> cached(key: String, fetch: () -> T): T =
         cache[key] as T? ?: withContext(Dispatchers.IO) { cachedNow(key, fetch) }
 
-    /** [cached] for code already off the main thread. */
+    /** [cached] for code already off the main thread. Nothing found is asked again: some modules say so when offline. */
     @Suppress("UNCHECKED_CAST")
-    fun <T : Any> cachedNow(key: String, fetch: () -> T): T = cache[key] as T? ?: fetch().also { cache[key] = it }
+    fun <T : Any> cachedNow(key: String, fetch: () -> T): T =
+        cache[key] as T? ?: fetch().also { if ((it as? List<*>)?.isEmpty() != true) cache[key] = it }
 
     fun forget(key: String) {
         cache.remove(key)

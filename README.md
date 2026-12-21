@@ -35,10 +35,13 @@ Rust core in `../shirox-core` (the same core the Apple app can adopt through Uni
 - A manga is matched to AniList by its exact title, or linked by hand on its page, and finishing a
   chapter raises its progress there. It is never lowered, and a manga without a match isn't tracked.
   Read on its page goes on from there when that is further than what was read in the app.
+- Downloads: with Download switched on, choosing an episode or chapter keeps it on the device. Media3 runs
+  one queue for both, in the background, and goes on where it stopped; an episode is kept in the best
+  quality with its subtitles. All of it is in `no_backup/downloads`, which Android's backups leave out.
 - Touch and TV remote: posters, buttons and chips show where focus is, and the app shows up in
   the Android TV launcher with a banner.
 
-Not yet: scores and removing list entries, MyAnimeList and Simkl, downloads, translations.
+Not yet: scores and removing list entries, MyAnimeList and Simkl, downloading a whole season at once, translations.
 
 ## Building
 

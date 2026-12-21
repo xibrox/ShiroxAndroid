@@ -28,7 +28,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -58,32 +57,27 @@ private fun subtitleMime(url: String): String = when {
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(stream: StreamResult, progress: WatchProgress, onFinished: () -> Unit) {
+fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String?, onFinished: () -> Unit) {
     val context = LocalContext.current
     val finished by rememberUpdatedState(onFinished)
     val focus = remember { FocusRequester() }
     var view by remember { mutableStateOf<PlayerView?>(null) }
     val player = remember {
-        // shortcut: one set of headers for every request, so subtitles with their own headers get the stream's; split per URL if a module needs it.
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(stream.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: USER_AGENT)
-            .setDefaultRequestProperties(stream.headers + stream.subtitleHeaders)
-            .setAllowCrossProtocolRedirects(true)
-        val subtitleUrls = (listOfNotNull(stream.subtitle) + stream.subtitles.map { it.url }).distinct()
-        val subtitles = subtitleUrls.mapIndexed { i, url ->
+        val subtitles = stream.subtitleUrls().mapIndexed { i, url ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
                 .setMimeType(subtitleMime(url))
                 .setLabel(stream.subtitles.firstOrNull { it.url == url }?.title)
                 .setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
         }
-        val item = MediaItem.Builder()
+        val streamed = MediaItem.Builder()
             .setUri(stream.url)
             .apply { if (stream.url.contains("m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
+        val item = (download?.let { Downloads.mediaItem(it) } ?: streamed)
             .setSubtitleConfigurations(subtitles)
             .build()
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(if (download != null) Downloads.cached(stream) else httpFor(stream)))
             .build()
             .apply {
                 // Within the last 30 s counts as finished, so starting over beats resuming at the credits.

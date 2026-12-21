@@ -87,7 +87,11 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
         Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text(stringResource(R.string.manga_module_gone)) }
         return
     }
-    val chapters by load("chapters:$moduleId:${manga.href}") { chaptersOf(module, manga) }
+    val listed by load("chapters:$moduleId:${manga.href}") { chaptersOf(module, manga) }
+    // With the site out of reach, what was downloaded can still be read.
+    val none = listed is Load.Failed || (listed as? Load.Ready)?.value?.isEmpty() == true
+    val chapters = if (none) Downloads.chapters(moduleId, manga.href).let { if (it.isEmpty()) listed else Load.Ready(it) } else listed
+    var downloading by rememberSaveable { mutableStateOf(false) }
     val place = remember { placeIn(moduleId, manga) }
     val read = remember { Core.library.readChapters(moduleId, manga.href).toSet() }
     fun read(chapter: MangaChapter) = open(Screen.Reader(moduleId, manga, chapter.href))
@@ -137,6 +141,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
                             }
                             if (link != null) TrackingButton(link) { open(Screen.LinkManga(moduleId, manga)) }
                             if (entry != null) ListEntryButton(entry, anilistId, manga.title, (entry as? Load.Ready)?.value?.chapters, manga = true)
+                            DownloadChip(downloading) { downloading = it }
                             (about as? Load.Ready)?.value?.let { details ->
                                 if (details.tags.isNotEmpty()) {
                                     Text(details.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -149,7 +154,9 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
                     }
                 }
                 items(list, key = { it.href }) { chapter ->
-                    OutlinedButton(onClick = { read(chapter) }, modifier = Modifier.focusRing()) {
+                    val kept = Downloads.chapter(moduleId, chapter.href)
+                    OutlinedButton(onClick = { if (!downloading) read(chapter) else if (kept == null) Downloads.add(moduleId, manga, chapter) }, modifier = Modifier.focusRing()) {
+                        DownloadMark(kept)
                         if (chapter.href in read) Icon(Icons.Filled.Check, stringResource(R.string.manga_read_mark), Modifier.size(16.dp).padding(end = 4.dp))
                         Text(chapter.name(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

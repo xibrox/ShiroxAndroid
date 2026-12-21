@@ -134,4 +134,17 @@
     <string name="manga_linked">AniList: %1$s</string>
     <string name="manga_link_choose">Which one is %1$s?</string>
     <string name="manga_link_none">Don\'t Track</string>
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_choose">Download</string>
+    <string name="downloads_empty">Nothing downloaded.</string>
+    <string name="downloads_space">%1$s used</string>
+    <string name="downloads_percent">%1$d%%</string>
+    <string name="downloads_done">Downloaded</string>
+    <string name="downloads_waiting">Waiting</string>
+    <string name="downloads_offline">Waiting for a connection</string>
+    <string name="downloads_removing">Removing…</string>
+    <string name="downloads_failed">Failed. Try Again</string>
+    <string name="downloads_full">Not enough space</string>
+    <string name="downloads_remove">Remove the download of %1$s?</string>
+    <string name="downloads_remove_note">What you watched or read stays marked.</string>
 </resources>

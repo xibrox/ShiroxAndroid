@@ -108,11 +108,17 @@ class NoPages : Exception()
 @Composable
 fun ReaderScreen(screen: Screen.Reader, next: (MangaChapter) -> Unit) {
     val (moduleId, manga, chapterHref) = screen
-    val module = remember { Modules.list().firstOrNull { it.id == moduleId } } ?: return
+    val module = remember { Modules.list().firstOrNull { it.id == moduleId } }
     val key = "pages:$moduleId:$chapterHref"
     val loaded by load(key) {
-        val chapters = Core.cachedNow("chapters:$moduleId:${manga.href}") { chaptersOf(module, manga) }
-        val pages = Modules.ask(module) { it.pages(chapterHref, manga.href) }.ifEmpty { throw NoPages() }
+        val kept = Downloads.pages(moduleId, chapterHref)
+        val chapters = try {
+            Core.cachedNow("chapters:$moduleId:${manga.href}") { chaptersOf(module ?: throw NoPages(), manga) }
+        } catch (e: Exception) {
+            if (kept == null) throw e
+            emptyList()
+        }.ifEmpty { Downloads.chapters(moduleId, manga.href) } // Without the site, the downloaded ones.
+        val pages = kept ?: Modules.ask(module ?: throw NoPages()) { it.pages(chapterHref, manga.href) }.ifEmpty { throw NoPages() }
         chapters to pages
     }
     val context = LocalContext.current

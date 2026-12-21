@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import dev.shirox.core.EpisodeLink
 import dev.shirox.core.WatchProgress
 import dev.shirox.core.libraryShowKey
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -143,7 +144,39 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     var choices by remember { mutableStateOf<Pair<List<StreamResult>, WatchProgress>?>(null) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
 
+    var downloading by rememberSaveable { mutableStateOf(false) }
+    // The stream chosen for one download serves the ones after it.
+    var downloadStream by rememberSaveable { mutableStateOf<String?>(null) }
+
+    /** Runs [work] with the spinner up, and shows what goes wrong. */
+    fun find(work: suspend () -> Unit) {
+        finding = true
+        scope.launch {
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Shirox", "Finding or downloading a stream failed", e)
+                failure = e
+            } finally {
+                finding = false
+            }
+        }
+    }
+
+    suspend fun use(stream: StreamResult, progress: WatchProgress) {
+        val chosen = progress.copy(streamTitle = stream.title)
+        if (!downloading) return open(Screen.Player(stream, chosen))
+        downloadStream = stream.title
+        Downloads.add(stream, chosen)
+    }
+
     fun play(episode: EpisodeLink, preferredStream: String? = null) {
+        if (finding) return
+        val kept = Downloads.episode(moduleId, episode.href)
+        if (downloading && kept != null) return
+        if (kept?.done == true) return open(Downloads.screen(kept))
         val number = episode.number.toInt()
         // An episode left part way resumes where it stopped.
         val saved = Core.library.progress(showKey, number)?.takeIf { it.episodeHref == episode.href }
@@ -153,24 +186,15 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
             streamTitle = null, watchedSeconds = saved?.watchedSeconds ?: 0.0, totalSeconds = saved?.totalSeconds ?: 0.0,
             totalEpisodes = show.totalEpisodes, isAiring = show.airing, updatedAt = 0,
         )
-        finding = true
-        scope.launch {
-            try {
-                // Not cached: stream URLs expire.
-                val streams = withContext(Dispatchers.IO) { Modules.ask(module) { it.streams(episode.href) } }
-                val preferred = streams.firstOrNull { preferredStream != null && it.title == preferredStream }
-                when {
-                    streams.isEmpty() -> failure = NoStreams()
-                    preferred != null -> open(Screen.Player(preferred, progress.copy(streamTitle = preferred.title)))
-                    streams.size == 1 -> open(Screen.Player(streams.first(), progress.copy(streamTitle = streams.first().title)))
-                    else -> choices = streams to progress
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failure = e
-            } finally {
-                finding = false
+        find {
+            // Not cached: stream URLs expire.
+            val streams = withContext(Dispatchers.IO) { Modules.ask(module) { it.streams(episode.href) } }
+            val preferred = streams.firstOrNull { preferredStream != null && it.title == preferredStream }
+            when {
+                streams.isEmpty() -> failure = NoStreams()
+                preferred != null -> use(preferred, progress)
+                streams.size == 1 -> use(streams.first(), progress)
+                else -> choices = streams to progress
             }
         }
     }
@@ -179,6 +203,12 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     // from the player shows the list instead of starting again.
     var resumed by rememberSaveable { mutableStateOf(resume == null) }
     LaunchedEffect(episodes) {
+        // One that was downloaded needs neither the list nor a network.
+        val kept = resume?.takeIf { !resumed }?.let { Downloads.ready(showKey, it.episodeNumber) }
+        if (kept != null) {
+            resumed = true
+            open(Downloads.screen(kept))
+        }
         val list = (episodes as? Load.Ready)?.value ?: return@LaunchedEffect
         if (resumed) return@LaunchedEffect
         resumed = true
@@ -186,7 +216,10 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     }
 
     Column(Modifier.systemBarsPadding()) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
+        Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
+            DownloadChip(downloading) { downloading = it }
+        }
         LoadView(episodes) { list ->
             if (list.isEmpty()) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) { Text(stringResource(R.string.episodes_none)) }
@@ -201,9 +234,10 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
                         val number = episode.number.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
                         val watched = Core.library.isWatched(showKey, episode.number.toInt())
                         val saved = Core.library.progress(showKey, episode.number.toInt())?.takeIf { it.episodeHref == episode.href && it.totalSeconds > 0 }
-                        OutlinedButton(onClick = { play(episode) }, enabled = !finding, modifier = Modifier.focusRing()) {
+                        OutlinedButton(onClick = { play(episode, downloadStream.takeIf { downloading }) }, enabled = !finding || downloading, modifier = Modifier.focusRing()) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    DownloadMark(Downloads.episode(moduleId, episode.href))
                                     if (watched) Icon(Icons.Filled.Check, stringResource(R.string.episodes_watched), Modifier.size(16.dp).padding(end = 4.dp))
                                     Text(episode.title ?: stringResource(R.string.episodes_number, number), maxLines = 1)
                                 }
@@ -227,7 +261,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
                 LazyColumn {
                     items(streams.size) { i ->
                         val stream = streams[i]
-                        TextButton(onClick = { choices = null; open(Screen.Player(stream, progress.copy(streamTitle = stream.title))) }, modifier = Modifier.fillMaxWidth().focusRing()) {
+                        TextButton(onClick = { choices = null; find { use(stream, progress) } }, modifier = Modifier.fillMaxWidth().focusRing()) {
                             Text(stream.title ?: stringResource(R.string.streams_number, i + 1))
                         }
                     }
@@ -237,22 +271,26 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
             dismissButton = { TextButton(onClick = { choices = null }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
-    failure?.let { error ->
-        AlertDialog(
-            onDismissRequest = { failure = null },
-            text = { Text(errorMessage(error)) },
-            confirmButton = {
-                if (error is SiteCheck) {
-                    TextButton(onClick = { open(Screen.SiteCheckPage(error.url)) }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.check_open)) }
-                } else {
-                    TextButton(onClick = { failure = null }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_ok)) }
-                }
-            },
-            dismissButton = if (error is SiteCheck) {
-                { TextButton(onClick = { failure = null }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_cancel)) } }
-            } else null,
-        )
-    }
+    failure?.let { FailureDialog(it, open) { failure = null } }
+}
+
+/** What went wrong, and the way to a site's check when that's what is in the way. */
+@Composable
+fun FailureDialog(error: Throwable, open: (Screen) -> Unit, dismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        text = { Text(errorMessage(error)) },
+        confirmButton = {
+            if (error is SiteCheck) {
+                TextButton(onClick = { open(Screen.SiteCheckPage(error.url)) }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.check_open)) }
+            } else {
+                TextButton(onClick = dismiss, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_ok)) }
+            }
+        },
+        dismissButton = if (error is SiteCheck) {
+            { TextButton(onClick = dismiss, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_cancel)) } }
+        } else null,
+    )
 }
 
 /** The module found the episode but no stream for it. */

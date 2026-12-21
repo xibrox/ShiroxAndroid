@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import dev.shirox.core.Media
 import dev.shirox.core.SearchItem
-import dev.shirox.core.WatchLibrary
 import dev.shirox.core.StreamResult
 import dev.shirox.core.WatchProgress
 
@@ -33,7 +32,9 @@ sealed interface Screen {
     data class Watch(val show: ShowInfo) : Screen
     /** [resume] plays that episode as soon as the list loads (from Continue Watching). */
     data class Episodes(val moduleId: String, val href: String, val show: ShowInfo, val resume: WatchProgress? = null) : Screen
-    data class Player(val stream: StreamResult, val progress: WatchProgress) : Screen
+    /** [download] plays what was downloaded under that id. */
+    data class Player(val stream: StreamResult, val progress: WatchProgress, val download: String? = null) : Screen
+    data object Downloads : Screen
     data class Manga(val moduleId: String, val manga: SearchItem, val resume: Boolean = false) : Screen
     data class Reader(val moduleId: String, val manga: SearchItem, val chapterHref: String) : Screen
     data class LinkManga(val moduleId: String, val manga: SearchItem) : Screen
@@ -47,11 +48,12 @@ sealed interface Screen {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Modules.init(this)
-        Settings.init(this)
-        Account.init(this)
-        Core.library = WatchLibrary(filesDir.resolve("library.json").path)
         setContent { ShiroxApp() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Downloads.resume()
     }
 }
 
@@ -90,20 +92,23 @@ fun ShiroxApp() {
                     is Screen.Detail -> DetailScreen(screen.id, open)
                     is Screen.Watch -> WatchScreen(screen.show, open)
                     is Screen.Episodes -> EpisodesScreen(screen.moduleId, screen.href, screen.show, screen.resume, open)
-                    is Screen.Player -> PlayerScreen(screen.stream, screen.progress) {
+                    is Screen.Player -> PlayerScreen(screen.stream, screen.progress, screen.download) {
                         // The episode ended (the player's own save marks it watched on leaving):
-                        // back to the list, which plays the next one on the same stream.
+                        // back to the list, which plays the next one on the same stream, or straight
+                        // on to the next one downloaded.
                         stack.removeAt(stack.lastIndex)
                         val i = stack.lastIndex
                         (stack[i] as? Screen.Episodes)?.let {
                             saved.removeState(key(i))
                             stack[i] = it.copy(resume = screen.progress.copy(episodeNumber = screen.progress.episodeNumber + 1, episodeHref = null))
                         }
+                        if (stack[i] == Screen.Downloads) Downloads.ready(screen.progress.showKey, screen.progress.episodeNumber + 1)?.let { open(Downloads.screen(it)) }
                     }
                     is Screen.Manga -> MangaScreen(screen.moduleId, screen.manga, screen.resume, open)
                     is Screen.LinkManga -> LinkMangaScreen(screen.moduleId, screen.manga) { back() }
                     is Screen.FindManga -> FindMangaScreen(screen.media, open) { replace(it) }
                     is Screen.Reader -> ReaderScreen(screen) { chapter -> replace(screen.copy(chapterHref = chapter.href)) }
+                    Screen.Downloads -> DownloadsScreen(open)
                     Screen.ModuleList -> ModulesScreen()
                     Screen.Settings -> SettingsScreen(open)
                     Screen.AniListLogin -> AniListLoginScreen { back() }
