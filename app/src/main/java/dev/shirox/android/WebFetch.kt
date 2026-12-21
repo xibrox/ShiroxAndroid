@@ -77,7 +77,6 @@ private const val BRIDGE = "ShiroxWeb"
 
 /** Runs in every frame before the page's own scripts: finds stream addresses it only mentions, and presses play. */
 private const val PAGE_SCRIPT = """(function () {
-  try { Object.defineProperty(navigator, "webdriver", { get: function () { return undefined; } }); } catch (e) {}
   try { Object.defineProperty(document, "visibilityState", { get: function () { return "visible"; } }); } catch (e) {}
   try { Object.defineProperty(document, "hidden", { get: function () { return false; } }); } catch (e) {}
   if (!window.chrome) window.chrome = { runtime: {} };

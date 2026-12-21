@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -34,6 +35,7 @@ sealed interface Screen {
     data object ModuleList : Screen
     data object Settings : Screen
     data object AniListLogin : Screen
+    data class SiteCheckPage(val url: String) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -70,7 +72,7 @@ fun ShiroxApp() {
 
     MaterialTheme(colorScheme = colors) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            saved.SaveableStateProvider(key(stack.lastIndex)) {
+            CompositionLocalProvider(LocalOpen provides open) { saved.SaveableStateProvider(key(stack.lastIndex)) {
                 when (val screen = stack.last()) {
                     Screen.Home -> HomeScreen(open)
                     Screen.Search -> SearchScreen(open)
@@ -91,8 +93,9 @@ fun ShiroxApp() {
                     Screen.ModuleList -> ModulesScreen()
                     Screen.Settings -> SettingsScreen(open)
                     Screen.AniListLogin -> AniListLoginScreen { back() }
+                    is Screen.SiteCheckPage -> SiteCheckScreen(screen.url) { back() }
                 }
-            }
+            } }
         }
     }
 }

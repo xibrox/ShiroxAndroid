@@ -1,6 +1,10 @@
 package dev.shirox.android
 
 import android.annotation.SuppressLint
+import android.content.res.Configuration
+import android.net.Uri
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -118,6 +122,12 @@ fun <T> LoadView(state: Load<T>, content: @Composable (T) -> Unit) {
     }
 }
 
+/** Opens a screen, from views too deep to be handed the function. */
+val LocalOpen = staticCompositionLocalOf<(Screen) -> Unit> { {} }
+
+@Composable
+fun isTv(): Boolean = LocalConfiguration.current.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+
 @Composable
 fun ErrorView(error: Throwable, retry: () -> Unit) {
     val message = errorMessage(error)
@@ -128,7 +138,13 @@ fun ErrorView(error: Throwable, retry: () -> Unit) {
     ) {
         Text(message, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(16.dp))
-        Button(onClick = retry, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_retry)) }
+        if (error is SiteCheck) {
+            // The page behind loads again on coming back.
+            val open = LocalOpen.current
+            Button(onClick = { open(Screen.SiteCheckPage(error.url)) }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.check_open)) }
+        } else {
+            Button(onClick = retry, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_retry)) }
+        }
     }
 }
 
@@ -148,6 +164,7 @@ fun errorMessage(error: Throwable): String = when (error) {
     // A script's own message; its first line is the readable part, the rest a stack trace.
     is ModuleException.Script -> error.detail.lineSequence().first()
     is ModuleException.BadResult -> stringResource(R.string.error_module_result)
+    is SiteCheck -> stringResource(R.string.error_site_check, Uri.parse(error.url).host.orEmpty())
     is NoStreams -> stringResource(R.string.error_no_streams)
     else -> stringResource(R.string.error_generic)
 }

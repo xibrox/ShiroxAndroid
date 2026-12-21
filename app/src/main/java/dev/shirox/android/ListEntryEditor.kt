@@ -1,6 +1,5 @@
 package dev.shirox.android
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -85,7 +83,7 @@ private fun ListEntryEditor(media: Media, state: ListState, saved: (ListState) -
     val most = media.episodes ?: 9999
     // On a TV the field opens the keyboard and traps the arrow keys, so there it only shows the
     // number, and long shows get bigger steps instead of typing.
-    val isTv = LocalConfiguration.current.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+    val isTv = isTv()
     val steps = if (isTv && most > 26) listOf(1, 10) else listOf(1)
 
     fun save() {

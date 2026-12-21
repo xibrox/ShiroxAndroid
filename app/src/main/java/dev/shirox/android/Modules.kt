@@ -82,6 +82,20 @@ object Modules {
         runners.getOrPut(module.id) { ModuleRunner(module.script, web) }
     }
 
+    /**
+     * Calls a module. When it comes back with nothing because its site wants a check, that's what
+     * is thrown, so the user can pass it. Blocking: call off the main thread.
+     */
+    fun <T> ask(module: InstalledModule, call: (ModuleRunner) -> List<T>): List<T> {
+        val runner = runner(module)
+        runner.takeWall()
+        val answer = runCatching { call(runner) }
+        flushLogs(module)
+        val wall = runner.takeWall()
+        if (wall != null && answer.getOrNull().isNullOrEmpty()) throw SiteCheck(wall)
+        return answer.getOrThrow()
+    }
+
     /** Sends a runner's script console to logcat, for debugging a module. */
     fun flushLogs(module: InstalledModule) {
         synchronized(runners) { runners[module.id] }?.takeLogs()?.forEach { Log.d("Module:${module.manifest.sourceName}", it) }

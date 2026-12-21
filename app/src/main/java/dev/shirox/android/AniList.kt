@@ -6,10 +6,7 @@ import android.content.Context
 import android.util.Log
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
-import android.view.InputDevice
 import android.view.KeyEvent
-import android.view.MotionEvent
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import android.webkit.WebResourceRequest
@@ -287,15 +284,7 @@ fun AniListLoginScreen(done: () -> Unit) {
                 private fun tap(json: String?) {
                     val point = runCatching { JSONObject(json ?: return) }.getOrNull() ?: return
                     val scale = width / point.getDouble("vw")
-                    val x = (point.getDouble("x") * scale).toFloat()
-                    val y = (point.getDouble("y") * scale).toFloat()
-                    val time = SystemClock.uptimeMillis()
-                    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                        val touch = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, x, y, 0)
-                        touch.source = InputDevice.SOURCE_TOUCHSCREEN
-                        dispatchTouchEvent(touch)
-                        touch.recycle()
-                    }
+                    touch((point.getDouble("x") * scale).toFloat(), (point.getDouble("y") * scale).toFloat())
                 }
             }.apply {
                 settings.javaScriptEnabled = true

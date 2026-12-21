@@ -98,7 +98,7 @@ fun WatchScreen(show: ShowInfo, open: (Screen) -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
         val results by load("msearch:${module.id}:$query") {
-            Modules.runner(module).search(query).filter { it.href.isNotEmpty() }.also { Modules.flushLogs(module) }
+            Modules.ask(module) { m -> m.search(query).filter { it.href.isNotEmpty() } }
         }
         LoadView(results) { items ->
             if (items.isEmpty()) {
@@ -126,7 +126,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     val module = remember { Modules.list().firstOrNull { it.id == moduleId } } ?: return
     val showKey = remember { libraryShowKey(show.anilistId, moduleId, href) }
     val episodes by load("episodes:$moduleId:$href") {
-        Modules.runner(module).episodes(href).also { Modules.flushLogs(module) }
+        Modules.ask(module) { it.episodes(href) }
     }
     val scope = rememberCoroutineScope()
     var finding by remember { mutableStateOf(false) }
@@ -147,8 +147,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         scope.launch {
             try {
                 // Not cached: stream URLs expire.
-                val streams = withContext(Dispatchers.IO) { Modules.runner(module).streams(episode.href) }
-                Modules.flushLogs(module)
+                val streams = withContext(Dispatchers.IO) { Modules.ask(module) { it.streams(episode.href) } }
                 val preferred = streams.firstOrNull { preferredStream != null && it.title == preferredStream }
                 when {
                     streams.isEmpty() -> failure = NoStreams()
@@ -159,7 +158,6 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Modules.flushLogs(module)
                 failure = e
             } finally {
                 finding = false
@@ -233,7 +231,16 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         AlertDialog(
             onDismissRequest = { failure = null },
             text = { Text(errorMessage(error)) },
-            confirmButton = { TextButton(onClick = { failure = null }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_ok)) } },
+            confirmButton = {
+                if (error is SiteCheck) {
+                    TextButton(onClick = { open(Screen.SiteCheckPage(error.url)) }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.check_open)) }
+                } else {
+                    TextButton(onClick = { failure = null }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_ok)) }
+                }
+            },
+            dismissButton = if (error is SiteCheck) {
+                { TextButton(onClick = { failure = null }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_cancel)) } }
+            } else null,
         )
     }
 }
