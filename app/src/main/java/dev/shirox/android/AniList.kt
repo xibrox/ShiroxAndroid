@@ -103,11 +103,19 @@ object Account {
     /** Where [Core.cached] keeps a show's place on the list. */
     fun entryKey(mediaId: Long) = "entry:$mediaId"
 
-    // These three block: call them off the main thread, and only when signed in.
+    // These block: call them off the main thread, and only when signed in.
 
     fun list(manga: Boolean): List<ListEntry> = signedIn { if (manga) Core.anilist.mangaList(it) else Core.anilist.animeList(it) }
 
     fun listState(mediaId: Long): ListState = signedIn { Core.anilist.listState(it, mediaId) }
+
+    /** How far the list says a manga was read; 0 once it's completed, as reading then starts over, or if AniList can't be asked. */
+    fun chaptersRead(mediaId: Long): Int = try {
+        listState(mediaId).let { if (it.status == ListStatus.COMPLETED) 0 else it.progress }
+    } catch (e: Exception) {
+        Log.w("Shirox", "Reading a manga's AniList progress failed", e)
+        0
+    }
 
     fun saveEntry(mediaId: Long, status: ListStatus, progress: Int) {
         signedIn { Core.anilist.saveEntry(it, mediaId, status, progress, null) }

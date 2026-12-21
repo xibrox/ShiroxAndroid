@@ -34,6 +34,7 @@ Rust core in `../shirox-core` (the same core the Apple app can adopt through Uni
   as Continue Reading on Home.
 - A manga is matched to AniList by its exact title, or linked by hand on its page, and finishing a
   chapter raises its progress there. It is never lowered, and a manga without a match isn't tracked.
+  Read on its page goes on from there when that is further than what was read in the app.
 - Touch and TV remote: posters, buttons and chips show where focus is, and the app shows up in
   the Android TV launcher with a banner.
 

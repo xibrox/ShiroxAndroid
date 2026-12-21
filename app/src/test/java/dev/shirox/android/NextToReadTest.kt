@@ -19,4 +19,17 @@ class NextToReadTest {
         assertNull("caught up", nextToRead(chapters, place("c", 9), setOf("c")))
         assertEquals("a chapter the module dropped", "a", nextToRead(chapters, place("gone", 9), emptySet())?.href)
     }
+
+    @Test
+    fun goesOnFromAniListWhenThatIsFurther() {
+        val numbered = listOf("0" to 0.0, "1" to 1.0, "1.5" to 1.5, "2" to 2.0, "x" to null).map { (n, number) -> MangaChapter(n, number, n, null) }
+        fun next(place: ReadingProgress?, read: Set<String>, tracked: Int) = nextToRead(numbered, place, read, tracked)?.href
+        assertEquals("not on the list, or signed out", "0", next(null, emptySet(), 0))
+        assertEquals("an extra after the last one read", "1.5", next(null, emptySet(), 1))
+        assertEquals("read further elsewhere", "1.5", next(place("0", 4), emptySet(), 1))
+        assertEquals("read further here", "2", next(place("2", 4), emptySet(), 1))
+        assertEquals("the module has nothing newer", "0", next(null, emptySet(), 9))
+        assertNull("caught up here", next(place("x", 9), setOf("x"), 1))
+        assertEquals("no numbers to go by", "a", nextToRead(chapters, null, emptySet(), 2)?.href)
+    }
 }
