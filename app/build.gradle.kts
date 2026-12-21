@@ -25,6 +25,7 @@ android {
     ndkVersion = "27.1.12297006"
 
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "dev.shirox.android"
         minSdk = 24
         targetSdk = 35
@@ -71,9 +72,13 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
+    // Scripts in every frame of a hidden page, and muting it, for modules' networkFetch.
+    implementation("androidx.webkit:webkit:1.12.1")
     // The generated UniFFI bindings call into libshirox_core.so through JNA.
     implementation("net.java.dev.jna:jna:5.15.0@aar")
     // The desktop JNA jar carries the Mac dispatch library the unit tests load the core with.
     testImplementation("net.java.dev.jna:jna:5.15.0")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

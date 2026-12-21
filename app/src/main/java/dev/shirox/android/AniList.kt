@@ -10,11 +10,9 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.webkit.CookieManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import android.webkit.WebResourceRequest
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -81,14 +79,15 @@ object Account {
     fun signIn(token: String, name: String) {
         file.writeText(JSONObject().put("token", token).put("name", name).toString())
         state.value = SignedIn(token, name)
+        // The token is all the app needs, and modules' hidden pages share these cookies.
+        clearWebSession()
     }
 
     fun signOut() {
         file.delete()
         state.value = null
         // So the next sign-in can be someone else.
-        CookieManager.getInstance().removeAllCookies(null)
-        WebStorage.getInstance().deleteAllData()
+        clearWebSession()
     }
 
     /** Where [Core.cached] keeps a show's place on the list. */

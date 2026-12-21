@@ -1,5 +1,6 @@
 package dev.shirox.android
 
+import android.app.Application
 import android.content.Context
 import android.util.Log
 import dev.shirox.core.ModuleManifest
@@ -19,10 +20,12 @@ data class InstalledModule(val id: String, val jsonUrl: String, val manifest: Mo
  */
 object Modules {
     private lateinit var dir: File
+    private lateinit var web: HiddenWebFetcher
     private val runners = HashMap<String, ModuleRunner>()
 
     fun init(context: Context) {
         dir = File(context.filesDir, "modules").apply { mkdirs() }
+        web = HiddenWebFetcher(context.applicationContext as Application)
     }
 
     fun list(): List<InstalledModule> =
@@ -76,7 +79,7 @@ object Modules {
 
     /** One runner per module, kept so its cookies last from search to stream. */
     fun runner(module: InstalledModule): ModuleRunner = synchronized(runners) {
-        runners.getOrPut(module.id) { ModuleRunner(module.script) }
+        runners.getOrPut(module.id) { ModuleRunner(module.script, web) }
     }
 
     /** Sends a runner's script console to logcat, for debugging a module. */

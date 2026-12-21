@@ -10,6 +10,8 @@ Rust core in `../shirox-core` (the same core the Apple app can adopt through Uni
 - Modules: add one by its JSON link (Home, Modules). The script runs in QuickJS inside the Rust
   core, with the same `fetchv2`/`fetch`/`soraFetch`, timers and helpers the Apple app gives
   modules. Watch on a show's page searches the module, lists episodes and finds streams.
+- `networkFetch` for modules that need a real page: a hidden, muted web view that collects the
+  addresses the page requests. It never sees the AniList sign-in's cookies.
 - Playback with Media3 (HLS, also under a disguised name, the module's headers, subtitles).
 - Continue Watching on Home and progress on the episode list, kept by the core's `WatchLibrary`
   in `files/library.json`: an episode resumes where it stopped on the same stream, and past 90%
@@ -27,7 +29,7 @@ Rust core in `../shirox-core` (the same core the Apple app can adopt through Uni
 - Touch and TV remote: posters, buttons and chips show where focus is, and the app shows up in
   the Android TV launcher with a banner.
 
-Not yet: `networkFetch` (modules that need a hidden web view), Cloudflare challenges, scores and
+Not yet: Cloudflare challenges, scores and
 removing list entries, MyAnimeList and Simkl, manga, downloads, translations.
 
 ## Building

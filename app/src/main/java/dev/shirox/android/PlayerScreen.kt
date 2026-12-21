@@ -44,7 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 
 /** What module sites expect to see, the same as the Rust core's module requests. */
-private const val USER_AGENT =
+const val USER_AGENT =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
 /** How much of an episode counts as watching it, here and on AniList. */
