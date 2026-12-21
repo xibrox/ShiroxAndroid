@@ -31,10 +31,12 @@ Rust core in `../shirox-core` (the same core the Apple app can adopt through Uni
 - Manga from manga modules (Search, Manga): the chapters, and a reader that scrolls a chapter as one
   strip or turns it page by page in either direction, with zoom. Where each manga was left is kept to the spot on the page, in `library.json` too, and shows
   as Continue Reading on Home.
+- A manga is matched to AniList by its exact title, or linked by hand on its page, and finishing a
+  chapter raises its progress there. It is never lowered, and a manga without a match isn't tracked.
 - Touch and TV remote: posters, buttons and chips show where focus is, and the app shows up in
   the Android TV launcher with a banner.
 
-Not yet: scores and removing list entries, MyAnimeList and Simkl, manga tracking, downloads,
+Not yet: scores and removing list entries, manga in the Library, MyAnimeList and Simkl, downloads,
 translations.
 
 ## Building

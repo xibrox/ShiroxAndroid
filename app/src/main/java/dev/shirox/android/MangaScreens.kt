@@ -1,6 +1,7 @@
 package dev.shirox.android
 
 import android.text.Html
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -16,12 +18,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,10 +39,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.shirox.core.LibraryException
 import dev.shirox.core.MangaChapter
+import dev.shirox.core.Media
 import dev.shirox.core.ReadingProgress
 import dev.shirox.core.SearchItem
 
@@ -108,6 +116,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
                                     Text(if (place == null) stringResource(R.string.manga_read) else stringResource(R.string.manga_continue, next.name()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
+                            if (Account.current != null) TrackingButton(moduleId, manga, open)
                             (about as? Load.Ready)?.value?.let { details ->
                                 if (details.tags.isNotEmpty()) {
                                     Text(details.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -124,6 +133,67 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
                         if (chapter.href in read) Icon(Icons.Filled.Check, stringResource(R.string.manga_read_mark), Modifier.size(16.dp).padding(end = 4.dp))
                         Text(chapter.name(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                }
+            }
+        }
+    }
+}
+
+private fun linkKey(moduleId: String, manga: SearchItem) = "mangaLink:$moduleId:${manga.href}"
+
+/** Which AniList entry finished chapters go to, and the way to change it. */
+@Composable
+private fun TrackingButton(moduleId: String, manga: SearchItem, open: (Screen) -> Unit) {
+    val found by load(linkKey(moduleId, manga)) { listOfNotNull(Account.mangaLink(moduleId, manga)) }
+    val link = (found as? Load.Ready)?.value?.firstOrNull()
+    OutlinedButton(onClick = { open(Screen.LinkManga(moduleId, manga)) }, modifier = Modifier.focusRing()) {
+        val text = when {
+            found is Load.Loading -> stringResource(R.string.manga_link_loading)
+            link == null -> stringResource(R.string.manga_link)
+            link.anilistId == null -> stringResource(R.string.manga_link_off)
+            else -> stringResource(R.string.manga_linked, link.title)
+        }
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Chooses the AniList entry a module's manga is, or that it isn't tracked. */
+@Composable
+fun LinkMangaScreen(moduleId: String, manga: SearchItem, done: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(manga.title) }
+    var query by rememberSaveable { mutableStateOf(manga.title) }
+    fun choose(media: Media?) {
+        try {
+            Account.linkManga(moduleId, manga, media)
+        } catch (e: LibraryException) {
+            Log.w("Shirox", "Saving a manga's AniList link failed", e)
+        }
+        Core.forget(linkKey(moduleId, manga))
+        done()
+    }
+    Column(Modifier.systemBarsPadding()) {
+        Text(stringResource(R.string.manga_link_choose, manga.title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
+        OutlinedButton(onClick = { choose(null) }, modifier = Modifier.padding(horizontal = 16.dp).focusRing()) { Text(stringResource(R.string.manga_link_none)) }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { query = text.trim() }),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+        )
+        val results by load("linkSearch:$query") { Core.anilist.searchManga(query) }
+        LoadView(results) { media ->
+            if (media.isEmpty()) {
+                Box(Modifier.fillMaxSize(), Alignment.Center) { Text(stringResource(R.string.search_no_results, query)) }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(120.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    items(media, key = { it.id }) { m -> MediaCard(m.title.display(), m.coverExtraLarge ?: m.coverLarge, { choose(m) }) }
                 }
             }
         }

@@ -68,12 +68,13 @@
         <item quantity="other">Couldn\'t reach the links of %1$d modules.</item>
     </plurals>
     <string name="settings_anilist" translatable="false">AniList</string>
-    <string name="settings_anilist_note">Sign in so the episodes you finish move your AniList list along.</string>
-    <string name="settings_anilist_signed_in">Signed in as %1$s. Episodes you finish are added to your list.</string>
+    <string name="settings_anilist_note">Sign in so the episodes and chapters you finish move your AniList list along.</string>
+    <string name="settings_anilist_signed_in">Signed in as %1$s. Episodes and chapters you finish are added to your list.</string>
     <string name="settings_anilist_sign_in">Sign In to AniList</string>
     <string name="settings_anilist_sign_in_again">Sign In Again</string>
     <string name="settings_anilist_sign_out">Sign Out</string>
     <string name="anilist_saved" tools:ignore="PluralsCandidate">AniList: episode %1$d saved</string>
+    <string name="anilist_saved_chapter" tools:ignore="PluralsCandidate">AniList: chapter %1$d saved</string>
     <string name="anilist_refused">AniList refused the sign-in. Sign in again in Settings.</string>
     <string name="anilist_update_failed">Couldn\'t update AniList.</string>
     <string name="anilist_link_drop_hint">Got a link by email? On a phone on this Wi-Fi, open %1$s and paste it there.</string>
@@ -123,4 +124,10 @@
     <string name="reader_vertical">Vertical Scroll</string>
     <string name="reader_left_to_right">Paged (Left to Right)</string>
     <string name="reader_right_to_left">Paged (Right to Left)</string>
+    <string name="manga_link_loading">AniList: looking it up…</string>
+    <string name="manga_link">Link to AniList</string>
+    <string name="manga_link_off">Not tracked on AniList</string>
+    <string name="manga_linked">AniList: %1$s</string>
+    <string name="manga_link_choose">Which one is %1$s?</string>
+    <string name="manga_link_none">Don\'t Track</string>
 </resources>

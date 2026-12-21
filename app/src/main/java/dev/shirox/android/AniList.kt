@@ -44,13 +44,20 @@ import dev.shirox.core.AniListException
 import dev.shirox.core.ListEntry
 import dev.shirox.core.ListState
 import dev.shirox.core.ListStatus
+import dev.shirox.core.MangaLink
+import dev.shirox.core.Media
+import dev.shirox.core.SearchItem
 import dev.shirox.core.TrackResult
 import dev.shirox.core.WatchProgress
+import dev.shirox.core.anilistDisplayTitle
 import dev.shirox.core.anilistLoginUrl
+import dev.shirox.core.anilistSameTitle
 import dev.shirox.core.anilistTokenFromCallback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -128,22 +135,68 @@ object Account {
             Log.d("Shirox", "AniList: ${progress.mediaTitle} has no AniList id, episode not sent")
             return
         }
-        Log.d("Shirox", "AniList: sending ${progress.mediaTitle} episode ${progress.episodeNumber}")
+        val what = "${progress.mediaTitle} episode ${progress.episodeNumber}"
+        Log.d("Shirox", "AniList: sending $what")
         Core.background.launch {
-            try {
-                val result = Core.anilist.trackEpisode(account.token, id, progress.episodeNumber, progress.totalEpisodes, progress.isAiring == true, true)
-                Log.i("Shirox", "AniList ${progress.mediaTitle} episode ${progress.episodeNumber}: $result")
-                if (result is TrackResult.Saved) {
-                    forgetEntry(id)
-                    toast(app.getString(R.string.anilist_saved, progress.episodeNumber))
-                }
-            } catch (e: AniListException.TokenRejected) {
-                withContext(Dispatchers.Main) { state.value = state.value?.copy(refused = true) }
-                toast(app.getString(R.string.anilist_refused))
-            } catch (e: Exception) {
-                Log.w("Shirox", "Updating AniList failed", e)
-                toast(app.getString(R.string.anilist_update_failed))
+            send(what, id, R.string.anilist_saved) {
+                Core.anilist.trackEpisode(account.token, id, progress.episodeNumber, progress.totalEpisodes, progress.isAiring == true, true)
             }
+        }
+    }
+
+    /** Moves the AniList entry a manga is linked to on to a finished chapter, in the background. */
+    fun track(moduleId: String, manga: SearchItem, chapter: Double) {
+        val account = current ?: return
+        val what = "${manga.title} chapter $chapter"
+        // 12.5 is an extra after 12; a prologue numbered 0 is nothing to count yet.
+        val number = chapter.toInt()
+        if (number < 1) return
+        Core.background.launch {
+            val id = try {
+                mangaLink(moduleId, manga)?.anilistId
+            } catch (e: Exception) {
+                Log.w("Shirox", "Looking up ${manga.title} on AniList failed", e)
+                toast(app.getString(R.string.anilist_update_failed))
+                return@launch
+            }
+            if (id == null) Log.d("Shirox", "AniList: $what not sent, the manga isn't linked")
+            else send(what, id, R.string.anilist_saved_chapter) { Core.anilist.trackChapter(account.token, id, number) }
+        }
+    }
+
+    /**
+     * The AniList entry a module's manga is: the one saved, else the one with the very same title,
+     * which is then saved. None when there isn't one, for the user to choose. Blocking.
+     */
+    fun mangaLink(moduleId: String, manga: SearchItem): MangaLink? =
+        Core.library.mangaLink(moduleId, manga.href)
+            ?: anilistSameTitle(manga.title, Core.anilist.searchManga(manga.title))?.let { linkManga(moduleId, manga, it) }
+
+    /** Links a manga to an AniList entry, or with none, to nothing: it's then never tracked. */
+    fun linkManga(moduleId: String, manga: SearchItem, media: Media?): MangaLink {
+        val title = media?.let { anilistDisplayTitle(it.title, Settings.titlePriority) } ?: manga.title
+        val link = MangaLink(moduleId, manga.href, media?.id, title)
+        Core.library.setMangaLink(link)
+        return link
+    }
+
+    /** One update at a time, so a quickly finished next chapter can't be overtaken by the one before. */
+    private val sending = Mutex()
+
+    private suspend fun send(what: String, id: Long, saved: Int, call: () -> TrackResult) {
+        try {
+            val result = sending.withLock { call() }
+            Log.i("Shirox", "AniList $what: $result")
+            if (result is TrackResult.Saved) {
+                forgetEntry(id)
+                toast(app.getString(saved, result.progress))
+            }
+        } catch (e: AniListException.TokenRejected) {
+            withContext(Dispatchers.Main) { state.value = state.value?.copy(refused = true) }
+            toast(app.getString(R.string.anilist_refused))
+        } catch (e: Exception) {
+            Log.w("Shirox", "Updating AniList failed", e)
+            toast(app.getString(R.string.anilist_update_failed))
         }
     }
 

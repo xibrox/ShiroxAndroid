@@ -35,6 +35,7 @@ sealed interface Screen {
     data class Player(val stream: StreamResult, val progress: WatchProgress) : Screen
     data class Manga(val moduleId: String, val manga: SearchItem, val resume: Boolean = false) : Screen
     data class Reader(val moduleId: String, val manga: SearchItem, val chapterHref: String) : Screen
+    data class LinkManga(val moduleId: String, val manga: SearchItem) : Screen
     data object ModuleList : Screen
     data object Settings : Screen
     data object AniListLogin : Screen
@@ -94,6 +95,7 @@ fun ShiroxApp() {
                         }
                     }
                     is Screen.Manga -> MangaScreen(screen.moduleId, screen.manga, screen.resume, open)
+                    is Screen.LinkManga -> LinkMangaScreen(screen.moduleId, screen.manga) { back() }
                     is Screen.Reader -> ReaderScreen(screen) { chapter ->
                         saved.removeState(key(stack.lastIndex))
                         stack[stack.lastIndex] = screen.copy(chapterHref = chapter.href)

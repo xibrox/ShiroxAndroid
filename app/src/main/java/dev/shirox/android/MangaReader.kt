@@ -132,7 +132,7 @@ fun ReaderScreen(screen: Screen.Reader, next: (MangaChapter) -> Unit) {
     }
     LoadView(loaded) { (chapters, pages) ->
         val at = chapters.indexOfFirst { it.href == chapterHref }
-        Pages(moduleId, manga, chapterHref, chapters.getOrNull(at)?.name().orEmpty(), pages, chapters.getOrNull(at + 1).takeIf { at >= 0 }, next)
+        Pages(moduleId, manga, chapterHref, chapters.getOrNull(at)?.name().orEmpty(), chapters.getOrNull(at)?.number, pages, chapters.getOrNull(at + 1).takeIf { at >= 0 }, next)
     }
 }
 
@@ -176,7 +176,7 @@ class Zoom {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chapterName: String, pages: List<MangaPage>, following: MangaChapter?, next: (MangaChapter) -> Unit) {
+private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chapterName: String, number: Double?, pages: List<MangaPage>, following: MangaChapter?, next: (MangaChapter) -> Unit) {
     val context = LocalContext.current
     val place = remember {
         placeIn(moduleId, manga)?.takeIf { it.chapterHref == chapterHref && !it.done(Core.library.readChapters(moduleId, manga.href).toSet()) }
@@ -215,7 +215,10 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
     LaunchedEffect(Unit) {
         // The end counts once what follows the last page is on screen.
         snapshotFlow { current() to (if (paged()) pager.settledPage == pages.size else list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == pages.size) }.collect { (_, end) ->
-            if (end) ended = true
+            if (end && !ended) {
+                ended = true
+                if (number != null) Account.track(moduleId, manga, number)
+            }
             save()
         }
     }
@@ -417,11 +420,11 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
             }
         }
         if (info) {
-            val number by remember { derivedStateOf { (current() + 1).coerceAtMost(pages.size) } }
+            val page by remember { derivedStateOf { (current() + 1).coerceAtMost(pages.size) } }
             Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.8f)).systemBarsPadding().padding(16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("${manga.title} · $chapterName", Modifier.weight(1f), Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.library_progress, number, pages.size), color = Color.White)
+                    Text(stringResource(R.string.library_progress, page, pages.size), color = Color.White)
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                     for (each in ReadingMode.entries) {
