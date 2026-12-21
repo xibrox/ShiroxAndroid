@@ -120,4 +120,7 @@
     <string name="home_continue_reading">Continue Reading</string>
     <string name="home_remove_from_reading">Remove %1$s from Continue Reading?</string>
     <string name="home_remove_from_reading_note">Chapters you read stay marked as read.</string>
+    <string name="reader_vertical">Vertical Scroll</string>
+    <string name="reader_left_to_right">Paged (Left to Right)</string>
+    <string name="reader_right_to_left">Paged (Right to Left)</string>
 </resources>

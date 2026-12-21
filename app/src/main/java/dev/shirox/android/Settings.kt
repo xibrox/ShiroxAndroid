@@ -30,17 +30,28 @@ import androidx.compose.ui.unit.dp
 object Settings {
     private const val AUTO_NEXT = "autoNextEpisode"
     private const val TITLE_PRIORITY = "titleLanguagePriority"
+    private const val READING_MODE = "mangaReadingMode"
     val titleLanguages = listOf("english", "romaji", "native")
     private lateinit var prefs: SharedPreferences
     // Compose state, so screens update as soon as a setting changes.
     private val autoNext = mutableStateOf(true)
     private val priority = mutableStateOf(titleLanguages)
+    private val reading = mutableStateOf(ReadingMode.vertical)
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         autoNext.value = prefs.getBoolean(AUTO_NEXT, true)
         priority.value = prefs.getString(TITLE_PRIORITY, null)?.split(",")?.filter { it in titleLanguages } ?: titleLanguages
+        reading.value = ReadingMode.entries.firstOrNull { it.name == prefs.getString(READING_MODE, null) } ?: ReadingMode.vertical
     }
+
+    /** How manga opens, chosen in the reader. */
+    var readingMode: ReadingMode
+        get() = reading.value
+        set(value) {
+            reading.value = value
+            prefs.edit().putString(READING_MODE, value.name).apply()
+        }
 
     var autoNextEpisode: Boolean
         get() = autoNext.value
