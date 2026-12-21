@@ -76,6 +76,7 @@ private fun Detail(media: Media, open: (Screen) -> Unit) {
                 Button(onClick = { open(Screen.Watch(ShowInfo(media.id, title, media.coverExtraLarge ?: media.coverLarge, media.episodes, media.status == "RELEASING"))) }, modifier = Modifier.padding(top = 8.dp).focusRing()) {
                     Text(stringResource(R.string.detail_watch))
                 }
+                if (Account.current != null) ListEntryButton(media)
             }
         }
         if (media.genres.isNotEmpty()) {

@@ -47,6 +47,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.shirox.core.AniListException
 import dev.shirox.core.ListEntry
+import dev.shirox.core.ListState
+import dev.shirox.core.ListStatus
 import dev.shirox.core.TrackResult
 import dev.shirox.core.WatchProgress
 import dev.shirox.core.anilistLoginUrl
@@ -89,11 +91,30 @@ object Account {
         WebStorage.getInstance().deleteAllData()
     }
 
-    /** The user's anime list. Blocking: call off the main thread. */
-    fun animeList(): List<ListEntry> {
-        val account = current ?: return emptyList()
+    /** Where [Core.cached] keeps a show's place on the list. */
+    fun entryKey(mediaId: Long) = "entry:$mediaId"
+
+    // These three block: call them off the main thread, and only when signed in.
+
+    fun animeList(): List<ListEntry> = signedIn { Core.anilist.animeList(it) }
+
+    fun listState(mediaId: Long): ListState = signedIn { Core.anilist.listState(it, mediaId) }
+
+    fun saveEntry(mediaId: Long, status: ListStatus, progress: Int) {
+        signedIn { Core.anilist.saveEntry(it, mediaId, status, progress, null) }
+        forgetEntry(mediaId)
+    }
+
+    /** After a change, so the library and the show's page read it again. */
+    private fun forgetEntry(mediaId: Long) {
+        Core.forget(LIST)
+        Core.forget(entryKey(mediaId))
+    }
+
+    private fun <T> signedIn(call: (String) -> T): T {
+        val account = checkNotNull(current) { "Not signed in to AniList" }
         try {
-            return Core.anilist.animeList(account.token)
+            return call(account.token)
         } catch (e: AniListException.TokenRejected) {
             // Settings then offers to sign in again.
             state.value = account.copy(refused = true)
@@ -117,7 +138,7 @@ object Account {
                 val result = Core.anilist.trackEpisode(account.token, id, progress.episodeNumber, progress.totalEpisodes, progress.isAiring == true, true)
                 Log.i("Shirox", "AniList ${progress.mediaTitle} episode ${progress.episodeNumber}: $result")
                 if (result is TrackResult.Saved) {
-                    Core.forget(LIST)
+                    forgetEntry(id)
                     toast(app.getString(R.string.anilist_saved, progress.episodeNumber))
                 }
             } catch (e: AniListException.TokenRejected) {

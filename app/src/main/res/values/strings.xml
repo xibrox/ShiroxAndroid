@@ -91,4 +91,10 @@
     <string name="library_completed">Completed</string>
     <string name="library_paused">Paused</string>
     <string name="library_dropped">Dropped</string>
+    <string name="common_save">Save</string>
+    <string name="list_add">Add to List</string>
+    <string name="list_state">%1$s · %2$s</string>
+    <string name="list_loading">Loading…</string>
+    <string name="list_failed">Couldn\'t load your list entry. Retry</string>
+    <string name="list_progress">Episode</string>
 </resources>

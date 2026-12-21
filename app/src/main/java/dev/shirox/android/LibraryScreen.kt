@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import dev.shirox.core.ListStatus
 
 /** In the order the chips show. */
-private val statusNames = linkedMapOf(
+val statusNames = linkedMapOf(
     ListStatus.CURRENT to R.string.library_watching,
     ListStatus.REPEATING to R.string.library_rewatching,
     ListStatus.PLANNING to R.string.library_planning,
@@ -39,6 +39,11 @@ private val statusNames = linkedMapOf(
     ListStatus.PAUSED to R.string.library_paused,
     ListStatus.DROPPED to R.string.library_dropped,
 )
+
+/** "7 / 12", or just "7" while the episode count isn't known. */
+@Composable
+fun progressLabel(progress: Int, episodes: Int?): String =
+    episodes?.let { stringResource(R.string.library_progress, progress, it) } ?: progress.toString()
 
 /** The signed-in user's AniList anime list, one status at a time. */
 @Composable
@@ -77,7 +82,7 @@ fun LibraryScreen(open: (Screen) -> Unit) {
                     Column {
                         MediaCard(media.title.display(), media.coverExtraLarge ?: media.coverLarge, { open(Screen.Detail(media.id)) })
                         Text(
-                            media.episodes?.let { stringResource(R.string.library_progress, entry.progress, it) } ?: entry.progress.toString(),
+                            progressLabel(entry.progress, media.episodes),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp),

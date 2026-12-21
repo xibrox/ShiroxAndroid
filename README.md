@@ -23,11 +23,12 @@ Rust core in `../shirox-core` (the same core the Apple app can adopt through Uni
   the AniList entry along with the Apple app's rules (rewatches, completing, never lowering
   progress). The token is kept in `noBackupFilesDir`, out of Android's cloud backups.
 - Library (signed in to AniList): the user's anime list by status, with progress.
+  A show's page shows its entry and changes its status and progress.
 - Touch and TV remote: posters, buttons and chips show where focus is, and the app shows up in
   the Android TV launcher with a banner.
 
-Not yet: `networkFetch` (modules that need a hidden web view), Cloudflare challenges, editing
-list entries, MyAnimeList and Simkl, manga, downloads, translations.
+Not yet: `networkFetch` (modules that need a hidden web view), Cloudflare challenges, scores and
+removing list entries, MyAnimeList and Simkl, manga, downloads, translations.
 
 ## Building
 
