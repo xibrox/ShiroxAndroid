@@ -1,0 +1,98 @@
+package dev.shirox.android
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import dev.shirox.core.WatchLibrary
+import dev.shirox.core.StreamResult
+import dev.shirox.core.WatchProgress
+
+/** The AniList show being watched, carried along so progress can name it on Home. */
+data class ShowInfo(val anilistId: Long?, val title: String, val image: String?, val totalEpisodes: Int?, val airing: Boolean?)
+
+/** Where the app is. A plain stack: Home at the bottom, Back pops. */
+sealed interface Screen {
+    data object Home : Screen
+    data object Search : Screen
+    data object Library : Screen
+    data class Detail(val id: Long) : Screen
+    data class Watch(val show: ShowInfo) : Screen
+    /** [resume] plays that episode as soon as the list loads (from Continue Watching). */
+    data class Episodes(val moduleId: String, val href: String, val show: ShowInfo, val resume: WatchProgress? = null) : Screen
+    data class Player(val stream: StreamResult, val progress: WatchProgress) : Screen
+    data object ModuleList : Screen
+    data object Settings : Screen
+    data object AniListLogin : Screen
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Modules.init(this)
+        Settings.init(this)
+        Account.init(this)
+        Core.library = WatchLibrary(filesDir.resolve("library.json").path)
+        setContent { ShiroxApp() }
+    }
+}
+
+private val colors = darkColorScheme(
+    primary = Color(0xFFE8E8E8),
+    onPrimary = Color.Black,
+    background = Color.Black,
+    surface = Color(0xFF121212),
+    surfaceVariant = Color(0xFF1E1E1E),
+)
+
+@Composable
+fun ShiroxApp() {
+    val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
+    val open: (Screen) -> Unit = { stack.add(it) }
+    // Keeps each screen's scroll position while another is on top of it.
+    val saved = rememberSaveableStateHolder()
+    val key = { index: Int -> "$index:${stack[index]}" }
+    val back = {
+        saved.removeState(key(stack.lastIndex))
+        stack.removeAt(stack.lastIndex)
+    }
+    BackHandler(enabled = stack.size > 1) { back() }
+
+    MaterialTheme(colorScheme = colors) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            saved.SaveableStateProvider(key(stack.lastIndex)) {
+                when (val screen = stack.last()) {
+                    Screen.Home -> HomeScreen(open)
+                    Screen.Search -> SearchScreen(open)
+                    Screen.Library -> LibraryScreen(open)
+                    is Screen.Detail -> DetailScreen(screen.id, open)
+                    is Screen.Watch -> WatchScreen(screen.show, open)
+                    is Screen.Episodes -> EpisodesScreen(screen.moduleId, screen.href, screen.show, screen.resume, open)
+                    is Screen.Player -> PlayerScreen(screen.stream, screen.progress) {
+                        // The episode ended (the player's own save marks it watched on leaving):
+                        // back to the list, which plays the next one on the same stream.
+                        stack.removeAt(stack.lastIndex)
+                        val i = stack.lastIndex
+                        (stack[i] as? Screen.Episodes)?.let {
+                            saved.removeState(key(i))
+                            stack[i] = it.copy(resume = screen.progress.copy(episodeNumber = screen.progress.episodeNumber + 1, episodeHref = null))
+                        }
+                    }
+                    Screen.ModuleList -> ModulesScreen()
+                    Screen.Settings -> SettingsScreen(open)
+                    Screen.AniListLogin -> AniListLoginScreen { back() }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,45 @@
+# Shirox for Android and Android TV
+
+One APK for phones, tablets and Android TV, in Kotlin and Jetpack Compose, on top of the shared
+Rust core in `../shirox-core` (the same core the Apple app can adopt through UniFFI).
+
+## What works
+
+- Home rows (Trending, This Season, Last Season, Popular, Top Rated), Search and anime detail
+  from AniList, through the Rust core.
+- Modules: add one by its JSON link (Home, Modules). The script runs in QuickJS inside the Rust
+  core, with the same `fetchv2`/`fetch`/`soraFetch`, timers and helpers the Apple app gives
+  modules. Watch on a show's page searches the module, lists episodes and finds streams.
+- Playback with Media3 (HLS, also under a disguised name, the module's headers, subtitles).
+- Continue Watching on Home and progress on the episode list, kept by the core's `WatchLibrary`
+  in `files/library.json`: an episode resumes where it stopped on the same stream, and past 90%
+  it counts as watched and the card moves to the next episode. When an episode ends, the next
+  one starts on the same stream.
+- A long press on a Continue Watching card (or OK held on a remote) takes the show off the row.
+- Settings: Auto Next Episode, which title language AniList titles show in, and the module list
+  with Check for Updates (installs again any module whose manifest has a new version).
+- AniList sign-in (Settings), on AniList's own page inside the app with the Apple app's client,
+  so it works on a TV without a browser. Past 90% of an episode the core's `track_episode` moves
+  the AniList entry along with the Apple app's rules (rewatches, completing, never lowering
+  progress). The token is kept in `noBackupFilesDir`, out of Android's cloud backups.
+- Library (signed in to AniList): the user's anime list by status, with progress.
+- Touch and TV remote: posters, buttons and chips show where focus is, and the app shows up in
+  the Android TV launcher with a banner.
+
+Not yet: `networkFetch` (modules that need a hidden web view), Cloudflare challenges, editing
+list entries, MyAnimeList and Simkl, manga, downloads, translations.
+
+## Building
+
+Needs the Android SDK with NDK 27.1.12297006, JDK 17, and Rust with the Android targets:
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk
+./gradlew assembleDebug          # builds the core for arm64-v8a, armeabi-v7a, x86_64 first
+./gradlew testDebugUnitTest      # calls the core through the Kotlin bindings on the Mac
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+`scripts/build-core.sh` runs before every build: it compiles the core with `cargo ndk` and
+generates the Kotlin bindings into `app/build/rust/`. The core's own tests: `cd ../shirox-core && cargo test`.

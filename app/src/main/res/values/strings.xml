@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name" translatable="false">Shirox</string>
+    <string name="home_trending">Trending Now</string>
+    <string name="home_this_season">This Season</string>
+    <string name="home_last_season">Last Season</string>
+    <string name="home_popular">All-Time Popular</string>
+    <string name="home_top_rated">Top Rated</string>
+    <string name="search_title">Search</string>
+    <string name="search_placeholder">Search anime</string>
+    <string name="search_no_results">No results for \"%1$s\"</string>
+    <string name="common_retry">Retry</string>
+    <string name="common_unknown">Unknown</string>
+    <string name="error_rate_limited">AniList is busy right now. Try again in a minute.</string>
+    <string name="error_network">Couldn\'t reach AniList. Check your connection.</string>
+    <string name="error_generic">Something went wrong loading this page.</string>
+    <string name="detail_score">%1$d%%</string>
+    <plurals name="detail_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <string name="detail_next_episode" tools:ignore="PluralsCandidate">Episode %1$d airs next</string>
+    <string name="detail_related">Related</string>
+    <string name="detail_watch">Watch</string>
+    <string name="modules_title">Modules</string>
+    <string name="modules_add">Add</string>
+    <string name="modules_remove">Remove</string>
+    <string name="modules_url_placeholder">Module JSON link</string>
+    <string name="modules_empty">No modules yet. Add one with its JSON link.</string>
+    <string name="watch_no_modules">Add a module to watch from.</string>
+    <string name="episodes_none">This module found no episodes.</string>
+    <string name="episodes_number">Episode %1$s</string>
+    <string name="episodes_watched">Watched</string>
+    <string name="home_continue_watching">Continue Watching</string>
+    <string name="streams_choose">Choose a stream</string>
+    <string name="streams_number">Stream %1$d</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_ok">OK</string>
+    <string name="error_module_network">The module couldn\'t reach its site: %1$s</string>
+    <string name="error_module_manifest">That link isn\'t a module.</string>
+    <string name="error_module_function">This module can\'t do that (it has no %1$s).</string>
+    <string name="error_module_timeout">The module took too long to answer.</string>
+    <string name="error_module_result">The module\'s answer couldn\'t be read.</string>
+    <string name="error_no_streams">The module found no stream for this episode.</string>
+    <string name="status_releasing">Airing</string>
+    <string name="status_finished">Finished</string>
+    <string name="status_not_yet_released">Upcoming</string>
+    <string name="status_cancelled">Cancelled</string>
+    <string name="status_hiatus">Hiatus</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_auto_next_episode">Auto Next Episode</string>
+    <string name="settings_auto_next_episode_note">When an episode ends, the next one starts on the same stream.</string>
+    <string name="settings_title_language">Title Language</string>
+    <string name="settings_title_english">English</string>
+    <string name="settings_title_romaji">Romaji</string>
+    <string name="settings_title_native">Native</string>
+    <string name="settings_title_language_note">Shown first when AniList has it; otherwise the next one.</string>
+    <string name="home_remove_from_continue">Remove %1$s from Continue Watching?</string>
+    <string name="home_remove_from_continue_note">Episodes you watched stay marked as watched.</string>
+    <string name="modules_check_for_updates">Check for Updates</string>
+    <string name="modules_up_to_date">All modules are up to date.</string>
+    <plurals name="modules_updated">
+        <item quantity="one">%1$d module updated.</item>
+        <item quantity="other">%1$d modules updated.</item>
+    </plurals>
+    <plurals name="modules_update_failed">
+        <item quantity="one">Couldn\'t reach %1$d module\'s link.</item>
+        <item quantity="other">Couldn\'t reach the links of %1$d modules.</item>
+    </plurals>
+    <string name="settings_anilist" translatable="false">AniList</string>
+    <string name="settings_anilist_note">Sign in so the episodes you finish move your AniList list along.</string>
+    <string name="settings_anilist_signed_in">Signed in as %1$s. Episodes you finish are added to your list.</string>
+    <string name="settings_anilist_sign_in">Sign In to AniList</string>
+    <string name="settings_anilist_sign_in_again">Sign In Again</string>
+    <string name="settings_anilist_sign_out">Sign Out</string>
+    <string name="anilist_saved" tools:ignore="PluralsCandidate">AniList: episode %1$d saved</string>
+    <string name="anilist_refused">AniList refused the sign-in. Sign in again in Settings.</string>
+    <string name="anilist_update_failed">Couldn\'t update AniList.</string>
+    <string name="anilist_link_drop_hint">Got a link by email? On a phone on this Wi-Fi, open %1$s and paste it there.</string>
+    <string name="link_drop_title">Send a link to the TV</string>
+    <string name="link_drop_note">Paste the link from AniList\'s email. The TV opens it on its sign-in page.</string>
+    <string name="link_drop_send">Send</string>
+    <string name="link_drop_sent">Sent. Look at the TV.</string>
+    <string name="link_drop_not_anilist">That isn\'t an AniList link.</string>
+    <string name="library_title">Library</string>
+    <string name="library_empty">Your AniList anime list is empty.</string>
+    <string name="library_progress">%1$d / %2$d</string>
+    <string name="library_watching">Watching</string>
+    <string name="library_rewatching">Rewatching</string>
+    <string name="library_planning">Planning</string>
+    <string name="library_completed">Completed</string>
+    <string name="library_paused">Paused</string>
+    <string name="library_dropped">Dropped</string>
+</resources>

@@ -1,0 +1,86 @@
+package dev.shirox.android
+
+import android.content.Context
+import android.util.Log
+import dev.shirox.core.ModuleManifest
+import dev.shirox.core.ModuleRunner
+import dev.shirox.core.moduleDownload
+import dev.shirox.core.moduleParseManifest
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+
+/** An installed module: where its manifest came from, the manifest, and its script. */
+data class InstalledModule(val id: String, val jsonUrl: String, val manifest: ModuleManifest, val script: String)
+
+/**
+ * Installed modules, one JSON file each in the app's files. Scripts are stored when installed,
+ * so a module keeps working when its host goes away.
+ */
+object Modules {
+    private lateinit var dir: File
+    private val runners = HashMap<String, ModuleRunner>()
+
+    fun init(context: Context) {
+        dir = File(context.filesDir, "modules").apply { mkdirs() }
+    }
+
+    fun list(): List<InstalledModule> =
+        dir.listFiles { f -> f.extension == "json" }.orEmpty().mapNotNull { file ->
+            runCatching {
+                val o = JSONObject(file.readText())
+                InstalledModule(file.nameWithoutExtension, o.getString("jsonUrl"), moduleParseManifest(o.getString("manifest")), o.getString("script"))
+            }.onFailure { Log.w("Modules", "Skipping unreadable ${file.name}", it) }.getOrNull()
+        }.sortedBy { it.manifest.sourceName.lowercase() }
+
+    /** Downloads a manifest and its script. Blocking: call off the main thread. */
+    fun install(jsonUrl: String): InstalledModule {
+        val manifestJson = moduleDownload(jsonUrl)
+        val manifest = moduleParseManifest(manifestJson)
+        val script = moduleDownload(manifest.scriptUrl)
+        val id = MessageDigest.getInstance("SHA-1").digest(jsonUrl.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+        val record = JSONObject().put("jsonUrl", jsonUrl).put("manifest", manifestJson).put("script", script)
+        File(dir, "$id.json").writeText(record.toString())
+        synchronized(runners) { runners.remove(id)?.close() }
+        return InstalledModule(id, jsonUrl, manifest, script)
+    }
+
+    data class UpdateResult(val updated: Int, val failed: Int)
+
+    /**
+     * Installs again each module whose manifest has a new version. A module whose link doesn't
+     * answer is left as it is and counted as failed. Blocking: call off the main thread.
+     */
+    fun update(): UpdateResult {
+        var updated = 0
+        var failed = 0
+        // Modules without a web link (copied in by hand) have nothing to check.
+        for (m in list().filter { it.jsonUrl.startsWith("http") }) {
+            try {
+                if (moduleParseManifest(moduleDownload(m.jsonUrl)).version != m.manifest.version) {
+                    install(m.jsonUrl)
+                    updated++
+                }
+            } catch (e: Exception) {
+                Log.w("Modules", "Couldn't check ${m.manifest.sourceName} for updates", e)
+                failed++
+            }
+        }
+        return UpdateResult(updated, failed)
+    }
+
+    fun remove(id: String) {
+        File(dir, "$id.json").delete()
+        synchronized(runners) { runners.remove(id)?.close() }
+    }
+
+    /** One runner per module, kept so its cookies last from search to stream. */
+    fun runner(module: InstalledModule): ModuleRunner = synchronized(runners) {
+        runners.getOrPut(module.id) { ModuleRunner(module.script) }
+    }
+
+    /** Sends a runner's script console to logcat, for debugging a module. */
+    fun flushLogs(module: InstalledModule) {
+        synchronized(runners) { runners[module.id] }?.takeLogs()?.forEach { Log.d("Module:${module.manifest.sourceName}", it) }
+    }
+}
