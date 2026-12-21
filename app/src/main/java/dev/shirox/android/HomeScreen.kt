@@ -31,10 +31,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import android.util.Log
 import dev.shirox.core.LibraryException
+import dev.shirox.core.ReadingProgress
+import dev.shirox.core.SearchItem
 import dev.shirox.core.WatchProgress
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -64,6 +67,7 @@ fun HomeScreen(open: (Screen) -> Unit) {
                 }
             }
             item { ContinueRow(open) }
+            item { ReadingRow(open) }
             item { MediaRow(stringResource(R.string.home_trending), home.trending, open) }
             item { MediaRow(stringResource(R.string.home_this_season), home.seasonal, open) }
             item { MediaRow(stringResource(R.string.home_last_season), home.lastSeason, open) }
@@ -82,23 +86,10 @@ private fun ContinueRow(open: (Screen) -> Unit) {
     var removing by remember { mutableStateOf<WatchProgress?>(null) }
     val items = all.filter { it.moduleId != null && it.detailHref != null }
     removing?.let { item ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text(stringResource(R.string.home_remove_from_continue, item.mediaTitle)) },
-            text = { Text(stringResource(R.string.home_remove_from_continue_note)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    try {
-                        Core.library.remove(item.showKey)
-                    } catch (e: LibraryException) {
-                        Log.w("Shirox", "Removing from Continue Watching failed", e)
-                    }
-                    all = Core.library.continueWatching()
-                    removing = null
-                }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.modules_remove)) }
-            },
-            dismissButton = { TextButton(onClick = { removing = null }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_cancel)) } },
-        )
+        RemoveDialog(stringResource(R.string.home_remove_from_continue, item.mediaTitle), stringResource(R.string.home_remove_from_continue_note), { removing = null }) {
+            Core.library.remove(item.showKey)
+            all = Core.library.continueWatching()
+        }
     }
     if (items.isEmpty()) return
     Column(Modifier.padding(vertical = 8.dp)) {
@@ -122,4 +113,50 @@ private fun ContinueRow(open: (Screen) -> Unit) {
             }
         }
     }
+}
+
+/** Manga started on a module, most recent first. Choosing one opens the page it was left on. */
+@Composable
+private fun ReadingRow(open: (Screen) -> Unit) {
+    var items by remember { mutableStateOf(Core.library.continueReading()) }
+    var removing by remember { mutableStateOf<ReadingProgress?>(null) }
+    removing?.let { item ->
+        RemoveDialog(stringResource(R.string.home_remove_from_reading, item.title), stringResource(R.string.home_remove_from_reading_note), { removing = null }) {
+            Core.library.removeReading(item.moduleId, item.mangaHref)
+            items = Core.library.continueReading()
+        }
+    }
+    if (items.isEmpty()) return
+    Column(Modifier.padding(vertical = 8.dp)) {
+        Text(stringResource(R.string.home_continue_reading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(items, key = { it.moduleId + it.mangaHref }) { item ->
+                Column(Modifier.width(120.dp)) {
+                    MediaCard(item.title, item.imageUrl, { open(Screen.Manga(item.moduleId, SearchItem(item.title, item.imageUrl.orEmpty(), item.mangaHref), resume = true)) }, onLongClick = { removing = item })
+                    Text(item.chapterName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                    LinearProgressIndicator(progress = { (item.page + 1f) / item.totalPages }, Modifier.fillMaxWidth().padding(top = 4.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoveDialog(title: String, note: String, dismiss: () -> Unit, remove: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = { Text(note) },
+        confirmButton = {
+            TextButton(onClick = {
+                try {
+                    remove()
+                } catch (e: LibraryException) {
+                    Log.w("Shirox", "Removing from Home failed", e)
+                }
+                dismiss()
+            }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.modules_remove)) }
+        },
+        dismissButton = { TextButton(onClick = dismiss, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_cancel)) } },
+    )
 }

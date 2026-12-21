@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import dev.shirox.core.SearchItem
 import dev.shirox.core.WatchLibrary
 import dev.shirox.core.StreamResult
 import dev.shirox.core.WatchProgress
@@ -32,6 +33,8 @@ sealed interface Screen {
     /** [resume] plays that episode as soon as the list loads (from Continue Watching). */
     data class Episodes(val moduleId: String, val href: String, val show: ShowInfo, val resume: WatchProgress? = null) : Screen
     data class Player(val stream: StreamResult, val progress: WatchProgress) : Screen
+    data class Manga(val moduleId: String, val manga: SearchItem, val resume: Boolean = false) : Screen
+    data class Reader(val moduleId: String, val manga: SearchItem, val chapterHref: String) : Screen
     data object ModuleList : Screen
     data object Settings : Screen
     data object AniListLogin : Screen
@@ -89,6 +92,11 @@ fun ShiroxApp() {
                             saved.removeState(key(i))
                             stack[i] = it.copy(resume = screen.progress.copy(episodeNumber = screen.progress.episodeNumber + 1, episodeHref = null))
                         }
+                    }
+                    is Screen.Manga -> MangaScreen(screen.moduleId, screen.manga, screen.resume, open)
+                    is Screen.Reader -> ReaderScreen(screen) { chapter ->
+                        saved.removeState(key(stack.lastIndex))
+                        stack[stack.lastIndex] = screen.copy(chapterHref = chapter.href)
                     }
                     Screen.ModuleList -> ModulesScreen()
                     Screen.Settings -> SettingsScreen(open)

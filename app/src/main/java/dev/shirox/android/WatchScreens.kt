@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import dev.shirox.core.SearchItem
 import dev.shirox.core.StreamResult
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -58,15 +59,22 @@ import kotlinx.coroutines.withContext
 /** Picks a module and finds the show on it, starting from the AniList title. */
 @Composable
 fun WatchScreen(show: ShowInfo, open: (Screen) -> Unit) {
-    val title = show.title
-    val modules = remember { Modules.list() }
+    Column(Modifier.systemBarsPadding()) {
+        ModuleSearch(manga = false, show.title, open) { module, item -> open(Screen.Episodes(module.id, item.href, show)) }
+    }
+}
+
+/** A choice of the installed video or manga modules, and a search on the one chosen. */
+@Composable
+fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: (InstalledModule, SearchItem) -> Unit) {
+    val modules = remember { Modules.list().filter { it.isManga == manga } }
     if (modules.isEmpty()) {
         Column(
             Modifier.fillMaxSize().padding(32.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(stringResource(R.string.watch_no_modules), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(if (manga) R.string.manga_no_modules else R.string.watch_no_modules), style = MaterialTheme.typography.bodyLarge)
             Button(onClick = { open(Screen.ModuleList) }, modifier = Modifier.padding(top = 16.dp).focusRing()) {
                 Text(stringResource(R.string.modules_title))
             }
@@ -75,10 +83,10 @@ fun WatchScreen(show: ShowInfo, open: (Screen) -> Unit) {
     }
     var moduleId by rememberSaveable { mutableStateOf(modules.first().id) }
     val module = modules.firstOrNull { it.id == moduleId } ?: modules.first()
-    var text by rememberSaveable { mutableStateOf(title) }
-    var query by rememberSaveable { mutableStateOf(title) }
+    var text by rememberSaveable { mutableStateOf(start) }
+    var query by rememberSaveable { mutableStateOf(start) }
 
-    Column(Modifier.systemBarsPadding()) {
+    Column {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             modules.forEach { m ->
                 FilterChip(
@@ -92,13 +100,15 @@ fun WatchScreen(show: ShowInfo, open: (Screen) -> Unit) {
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
+            placeholder = if (manga) { { Text(stringResource(R.string.search_placeholder_manga)) } } else null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { query = text.trim() }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
+        if (query.isEmpty()) return@Column
         val results by load("msearch:${module.id}:$query") {
-            Modules.ask(module) { m -> m.search(query).filter { it.href.isNotEmpty() } }
+            Modules.ask(module) { m -> (if (manga) m.mangaSearch(query) else m.search(query)).filter { it.href.isNotEmpty() }.distinctBy { it.href } }
         }
         LoadView(results) { items ->
             if (items.isEmpty()) {
@@ -111,7 +121,7 @@ fun WatchScreen(show: ShowInfo, open: (Screen) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     items(items, key = { it.href }) { item ->
-                        MediaCard(item.title, item.image.ifEmpty { null }, { open(Screen.Episodes(module.id, item.href, show)) })
+                        MediaCard(item.title, item.image.ifEmpty { null }, { choose(module, item) })
                     }
                 }
             }

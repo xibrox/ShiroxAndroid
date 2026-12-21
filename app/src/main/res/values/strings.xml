@@ -101,4 +101,23 @@
     <string name="check_open">Open the Check</string>
     <string name="check_hint">Complete the check on %1$s. This page closes by itself once you\'re through.</string>
     <string name="check_hint_tv">Complete the check on %1$s: move the pointer with the arrows and press OK. This page closes by itself once you\'re through.</string>
+    <string name="search_anime">Anime</string>
+    <string name="search_manga">Manga</string>
+    <string name="search_placeholder_manga">Search manga</string>
+    <string name="manga_no_modules">Add a manga module to read from.</string>
+    <string name="manga_module_gone">The module this manga was on isn\'t installed anymore.</string>
+    <string name="manga_no_chapters">This module found no chapters.</string>
+    <string name="manga_no_pages">This module found no pages in this chapter.</string>
+    <string name="manga_chapter">Chapter %1$s</string>
+    <string name="manga_read">Read</string>
+    <string name="manga_read_mark">Read already</string>
+    <string name="manga_continue">Continue: %1$s</string>
+    <string name="manga_next">Next: %1$s</string>
+    <string name="manga_caught_up">That\'s the newest chapter.</string>
+    <string name="manga_page">Page %1$d of %2$d</string>
+    <string name="manga_page_failed">This page didn\'t load. Tap to try again.</string>
+    <string name="manga_page_failed_tv">This page didn\'t load. Press OK to try again.</string>
+    <string name="home_continue_reading">Continue Reading</string>
+    <string name="home_remove_from_reading">Remove %1$s from Continue Reading?</string>
+    <string name="home_remove_from_reading_note">Chapters you read stay marked as read.</string>
 </resources>

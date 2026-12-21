@@ -28,10 +28,14 @@ Rust core in `../shirox-core` (the same core the Apple app can adopt through Uni
   progress). The token is kept in `noBackupFilesDir`, out of Android's cloud backups.
 - Library (signed in to AniList): the user's anime list by status, with progress.
   A show's page shows its entry and changes its status and progress.
+- Manga from manga modules (Search, Manga): the chapters, and a reader with a chapter's pages in one
+  strip. Where each manga was left is kept to the spot on the page, in `library.json` too, and shows
+  as Continue Reading on Home.
 - Touch and TV remote: posters, buttons and chips show where focus is, and the app shows up in
   the Android TV launcher with a banner.
 
-Not yet: scores and removing list entries, MyAnimeList and Simkl, manga, downloads, translations.
+Not yet: scores and removing list entries, MyAnimeList and Simkl, manga tracking, manga
+page-by-page and zoomed, downloads, translations.
 
 ## Building
 

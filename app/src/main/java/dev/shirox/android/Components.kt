@@ -82,7 +82,11 @@ object Core {
     // shortcut: cache lives for the process and never expires; add a TTL once screens can stay open for hours.
     @Suppress("UNCHECKED_CAST")
     suspend fun <T : Any> cached(key: String, fetch: () -> T): T =
-        cache[key] as T? ?: withContext(Dispatchers.IO) { fetch() }.also { cache[key] = it }
+        cache[key] as T? ?: withContext(Dispatchers.IO) { cachedNow(key, fetch) }
+
+    /** [cached] for code already off the main thread. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> cachedNow(key: String, fetch: () -> T): T = cache[key] as T? ?: fetch().also { cache[key] = it }
 
     fun forget(key: String) {
         cache.remove(key)
@@ -165,6 +169,7 @@ fun errorMessage(error: Throwable): String = when (error) {
     is ModuleException.Script -> error.detail.lineSequence().first()
     is ModuleException.BadResult -> stringResource(R.string.error_module_result)
     is SiteCheck -> stringResource(R.string.error_site_check, Uri.parse(error.url).host.orEmpty())
+    is NoPages -> stringResource(R.string.manga_no_pages)
     is NoStreams -> stringResource(R.string.error_no_streams)
     else -> stringResource(R.string.error_generic)
 }

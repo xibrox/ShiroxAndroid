@@ -17,6 +17,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,9 +44,20 @@ fun SearchScreen(open: (Screen) -> Unit) {
         query = text.trim()
     }
     val field = remember { FocusRequester() }
-    LaunchedEffect(Unit) { field.requestFocus() }
+    var manga by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (!manga) field.requestFocus() }
 
     Column(Modifier.systemBarsPadding()) {
+        Row(Modifier.padding(start = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
+            for ((label, isManga) in listOf(R.string.search_anime to false, R.string.search_manga to true)) {
+                FilterChip(manga == isManga, { manga = isManga }, { Text(stringResource(label)) }, Modifier.focusRing(RoundedCornerShape(8.dp)))
+            }
+        }
+        // AniList finds anime; manga is searched on the modules it's read from.
+        if (manga) {
+            ModuleSearch(manga = true, "", open) { module, item -> open(Screen.Manga(module.id, item)) }
+            return@Column
+        }
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },

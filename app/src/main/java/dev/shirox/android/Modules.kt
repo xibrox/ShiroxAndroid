@@ -12,7 +12,9 @@ import java.io.File
 import java.security.MessageDigest
 
 /** An installed module: where its manifest came from, the manifest, and its script. */
-data class InstalledModule(val id: String, val jsonUrl: String, val manifest: ModuleManifest, val script: String)
+data class InstalledModule(val id: String, val jsonUrl: String, val manifest: ModuleManifest, val script: String) {
+    val isManga get() = manifest.mediaType == "manga" || manifest.mediaType == "mangas"
+}
 
 /**
  * Installed modules, one JSON file each in the app's files. Scripts are stored when installed,
