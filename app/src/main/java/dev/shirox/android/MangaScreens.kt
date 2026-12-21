@@ -1,7 +1,6 @@
 package dev.shirox.android
 
 import android.text.Html
-import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +42,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import dev.shirox.core.LibraryException
 import dev.shirox.core.MangaChapter
 import dev.shirox.core.Media
 import dev.shirox.core.ReadingProgress
@@ -139,12 +137,10 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
     }
 }
 
-private fun linkKey(moduleId: String, manga: SearchItem) = "mangaLink:$moduleId:${manga.href}"
-
 /** Which AniList entry finished chapters go to, and the way to change it. */
 @Composable
 private fun TrackingButton(moduleId: String, manga: SearchItem, open: (Screen) -> Unit) {
-    val found by load(linkKey(moduleId, manga)) { listOfNotNull(Account.mangaLink(moduleId, manga)) }
+    val found by load(Account.linkKey(moduleId, manga)) { listOfNotNull(Account.mangaLink(moduleId, manga)) }
     val link = (found as? Load.Ready)?.value?.firstOrNull()
     OutlinedButton(onClick = { open(Screen.LinkManga(moduleId, manga)) }, modifier = Modifier.focusRing()) {
         val text = when {
@@ -163,12 +159,7 @@ fun LinkMangaScreen(moduleId: String, manga: SearchItem, done: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(manga.title) }
     var query by rememberSaveable { mutableStateOf(manga.title) }
     fun choose(media: Media?) {
-        try {
-            Account.linkManga(moduleId, manga, media)
-        } catch (e: LibraryException) {
-            Log.w("Shirox", "Saving a manga's AniList link failed", e)
-        }
-        Core.forget(linkKey(moduleId, manga))
+        Account.linkManga(moduleId, manga, media)
         done()
     }
     Column(Modifier.systemBarsPadding()) {
@@ -198,4 +189,23 @@ fun LinkMangaScreen(moduleId: String, manga: SearchItem, done: () -> Unit) {
             }
         }
     }
+}
+
+/** Finds a manga from the Library on a module, and links what is chosen, so it opens directly next time. */
+@Composable
+fun FindMangaScreen(media: Media, open: (Screen) -> Unit, found: (Screen.Manga) -> Unit) {
+    Column(Modifier.systemBarsPadding()) {
+        ModuleSearch(manga = true, media.title.display(), open) { module, item ->
+            Account.linkManga(module.id, item, media)
+            found(Screen.Manga(module.id, item))
+        }
+    }
+}
+
+/** Where a manga from the Library is read, if it's linked on a module that is still installed. */
+fun mangaOf(media: Media): Screen.Manga? {
+    val links = Core.library.linksToManga(media.id).ifEmpty { return null }
+    val installed = Modules.list().map { it.id }.toSet()
+    val link = links.firstOrNull { it.moduleId in installed } ?: return null
+    return Screen.Manga(link.moduleId, SearchItem(link.title, (media.coverExtraLarge ?: media.coverLarge).orEmpty(), link.mangaHref))
 }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import dev.shirox.core.Media
 import dev.shirox.core.SearchItem
 import dev.shirox.core.WatchLibrary
 import dev.shirox.core.StreamResult
@@ -36,6 +37,7 @@ sealed interface Screen {
     data class Manga(val moduleId: String, val manga: SearchItem, val resume: Boolean = false) : Screen
     data class Reader(val moduleId: String, val manga: SearchItem, val chapterHref: String) : Screen
     data class LinkManga(val moduleId: String, val manga: SearchItem) : Screen
+    data class FindManga(val media: Media) : Screen
     data object ModuleList : Screen
     data object Settings : Screen
     data object AniListLogin : Screen
@@ -72,6 +74,10 @@ fun ShiroxApp() {
         saved.removeState(key(stack.lastIndex))
         stack.removeAt(stack.lastIndex)
     }
+    val replace: (Screen) -> Unit = {
+        saved.removeState(key(stack.lastIndex))
+        stack[stack.lastIndex] = it
+    }
     BackHandler(enabled = stack.size > 1) { back() }
 
     MaterialTheme(colorScheme = colors) {
@@ -96,10 +102,8 @@ fun ShiroxApp() {
                     }
                     is Screen.Manga -> MangaScreen(screen.moduleId, screen.manga, screen.resume, open)
                     is Screen.LinkManga -> LinkMangaScreen(screen.moduleId, screen.manga) { back() }
-                    is Screen.Reader -> ReaderScreen(screen) { chapter ->
-                        saved.removeState(key(stack.lastIndex))
-                        stack[stack.lastIndex] = screen.copy(chapterHref = chapter.href)
-                    }
+                    is Screen.FindManga -> FindMangaScreen(screen.media, open) { replace(it) }
+                    is Screen.Reader -> ReaderScreen(screen) { chapter -> replace(screen.copy(chapterHref = chapter.href)) }
                     Screen.ModuleList -> ModulesScreen()
                     Screen.Settings -> SettingsScreen(open)
                     Screen.AniListLogin -> AniListLoginScreen { back() }

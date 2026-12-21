@@ -55,8 +55,8 @@ fun HomeScreen(open: (Screen) -> Unit) {
                     // Icons, so all three fit on a narrow phone.
                     if (Account.current != null) {
                         FilledTonalIconButton(onClick = {
-                            // Fetched again on each visit, since the list also changes elsewhere.
-                            Core.forget(Account.LIST)
+                            // Fetched again on each visit, since the lists also change elsewhere.
+                            Account.forgetLists()
                             open(Screen.Library)
                         }, modifier = Modifier.focusRing()) { Icon(Icons.AutoMirrored.Filled.List, stringResource(R.string.library_title)) }
                         Spacer(Modifier.width(12.dp))

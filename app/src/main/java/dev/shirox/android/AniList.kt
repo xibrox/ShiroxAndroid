@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.shirox.core.AniListException
+import dev.shirox.core.LibraryException
 import dev.shirox.core.ListEntry
 import dev.shirox.core.ListState
 import dev.shirox.core.ListStatus
@@ -66,8 +67,13 @@ import java.io.File
 object Account {
     data class SignedIn(val token: String, val name: String, val refused: Boolean = false)
 
-    /** Where [Core.cached] keeps the user's list. */
-    const val LIST = "animeList"
+    /** Where [Core.cached] keeps the user's lists. */
+    fun listKey(manga: Boolean) = if (manga) "mangaList" else "animeList"
+
+    fun forgetLists() {
+        Core.forget(listKey(manga = false))
+        Core.forget(listKey(manga = true))
+    }
 
     private lateinit var app: Application
     private lateinit var file: File
@@ -99,7 +105,7 @@ object Account {
 
     // These three block: call them off the main thread, and only when signed in.
 
-    fun animeList(): List<ListEntry> = signedIn { Core.anilist.animeList(it) }
+    fun list(manga: Boolean): List<ListEntry> = signedIn { if (manga) Core.anilist.mangaList(it) else Core.anilist.animeList(it) }
 
     fun listState(mediaId: Long): ListState = signedIn { Core.anilist.listState(it, mediaId) }
 
@@ -110,7 +116,7 @@ object Account {
 
     /** After a change, so the library and the show's page read it again. */
     private fun forgetEntry(mediaId: Long) {
-        Core.forget(LIST)
+        forgetLists()
         Core.forget(entryKey(mediaId))
     }
 
@@ -172,11 +178,19 @@ object Account {
         Core.library.mangaLink(moduleId, manga.href)
             ?: anilistSameTitle(manga.title, Core.anilist.searchManga(manga.title))?.let { linkManga(moduleId, manga, it) }
 
+    /** Where [Core.cached] keeps [mangaLink]'s answer. */
+    fun linkKey(moduleId: String, manga: SearchItem) = "mangaLink:$moduleId:${manga.href}"
+
     /** Links a manga to an AniList entry, or with none, to nothing: it's then never tracked. */
     fun linkManga(moduleId: String, manga: SearchItem, media: Media?): MangaLink {
         val title = media?.let { anilistDisplayTitle(it.title, Settings.titlePriority) } ?: manga.title
         val link = MangaLink(moduleId, manga.href, media?.id, title)
-        Core.library.setMangaLink(link)
+        try {
+            Core.library.setMangaLink(link)
+        } catch (e: LibraryException) {
+            Log.w("Shirox", "Saving a manga's AniList link failed", e)
+        }
+        Core.forget(linkKey(moduleId, manga))
         return link
     }
 

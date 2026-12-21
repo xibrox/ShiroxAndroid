@@ -85,6 +85,9 @@
     <string name="link_drop_not_anilist">That isn\'t an AniList link.</string>
     <string name="library_title">Library</string>
     <string name="library_empty">Your AniList anime list is empty.</string>
+    <string name="library_empty_manga">Your AniList manga list is empty.</string>
+    <string name="library_reading">Reading</string>
+    <string name="library_rereading">Rereading</string>
     <string name="library_progress">%1$d / %2$d</string>
     <string name="library_watching">Watching</string>
     <string name="library_rewatching">Rewatching</string>
