@@ -99,7 +99,8 @@ fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: 
                 )
             }
         }
-        SearchField(text, { text = it }, if (manga) R.string.search_placeholder_manga else R.string.search_placeholder) { query = text.trim() }
+        // Searched already: a remote starts on what was found.
+        SearchField(text, { text = it }, if (manga) R.string.search_placeholder_manga else R.string.search_placeholder, first = start.isEmpty()) { query = text.trim() }
         if (query.isEmpty()) return@Column
         val results by load("msearch:${module.id}:$query") {
             Modules.ask(module) { m -> (if (manga) m.mangaSearch(query) else m.search(query)).filter { it.href.isNotEmpty() }.distinctBy { it.href } }

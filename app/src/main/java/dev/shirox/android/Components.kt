@@ -418,9 +418,9 @@ fun BackButton(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SearchField(text: String, change: (String) -> Unit, placeholder: Int, modifier: Modifier = Modifier, search: () -> Unit) {
+fun SearchField(text: String, change: (String) -> Unit, placeholder: Int, modifier: Modifier = Modifier, first: Boolean = true, search: () -> Unit) {
     val tv = isTv()
-    TvTyping(text, stringResource(placeholder), Icons.Filled.Search, modifier.fillMaxWidth().edges().padding(vertical = 8.dp)) { typing, done -> TextField(
+    TvTyping(text, stringResource(placeholder), Icons.Filled.Search, modifier.fillMaxWidth().edges().padding(vertical = 8.dp), first) { typing, done -> TextField(
         value = text,
         onValueChange = change,
         placeholder = { Text(stringResource(placeholder)) },

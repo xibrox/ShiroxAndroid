@@ -148,7 +148,7 @@ fun SidePanel(title: String, dismiss: () -> Unit, content: @Composable () -> Uni
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun TvTyping(text: String, placeholder: String, icon: ImageVector, modifier: Modifier, field: @Composable (Modifier, () -> Unit) -> Unit) {
+fun TvTyping(text: String, placeholder: String, icon: ImageVector, modifier: Modifier, first: Boolean = true, field: @Composable (Modifier, () -> Unit) -> Unit) {
     if (!isTv()) return field(modifier) {}
     var typing by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
@@ -168,7 +168,7 @@ fun TvTyping(text: String, placeholder: String, icon: ImageVector, modifier: Mod
             entered = false
             typing = true
         },
-        modifier.remembersFocus("typing", first = true), Color.White.copy(alpha = 0.1f), CircleShape, grow = 1.01f,
+        modifier.remembersFocus("typing", first), Color.White.copy(alpha = 0.1f), CircleShape, grow = 1.01f,
     ) {
         Row(Modifier.height(52.dp).padding(horizontal = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(22.dp))
