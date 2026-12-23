@@ -258,6 +258,7 @@ object Downloads {
     /** A manga's chapters that can be read now, for when its module can't be reached. */
     fun chapters(moduleId: String, mangaHref: String): List<MangaChapter> =
         all().filter { it.done }.mapNotNull { it.item as? Saved.Chapter }.filter { it.moduleId == moduleId && it.manga.href == mangaHref }.map { it.chapter }
+            .sortedBy { it.number ?: Double.MAX_VALUE }
 
     /** The pages of a downloaded chapter, if it is all there. */
     fun pages(moduleId: String, chapterHref: String): List<MangaPage>? {
@@ -293,7 +294,7 @@ object Downloads {
             "#EXTM3U" in String(start)
         }
         val media = MediaItem.Builder().setUri(stream.url).apply { if (hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
-        val helper = DownloadHelper.forMediaItem(media, DownloadHelper.DEFAULT_TRACK_SELECTOR_PARAMETERS_WITHOUT_CONTEXT, DefaultRenderersFactory(app), http)
+        val helper = DownloadHelper.Factory().setDataSourceFactory(http).setRenderersFactory(DefaultRenderersFactory(app)).create(media)
         try {
             helper.awaitPrepared()
             if (hls) {
@@ -411,7 +412,7 @@ object Downloads {
 @OptIn(UnstableApi::class)
 private suspend fun DownloadHelper.awaitPrepared() = suspendCancellableCoroutine { waiting ->
     prepare(object : DownloadHelper.Callback {
-        override fun onPrepared(helper: DownloadHelper) = waiting.resume(Unit)
+        override fun onPrepared(helper: DownloadHelper, tracksInfoAvailable: Boolean) = waiting.resume(Unit)
         override fun onPrepareError(helper: DownloadHelper, e: IOException) = waiting.resumeWithException(e)
     })
 }

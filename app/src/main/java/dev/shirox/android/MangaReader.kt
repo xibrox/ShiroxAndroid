@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,7 +38,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -44,6 +45,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -84,6 +86,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -144,9 +147,12 @@ fun ReaderScreen(screen: Screen.Reader, next: (MangaChapter) -> Unit) {
     }
     LoadView(loaded) { (chapters, pages) ->
         val at = chapters.indexOfFirst { it.href == chapterHref }
-        Pages(moduleId, manga, chapterHref, chapters.getOrNull(at)?.name().orEmpty(), chapters.getOrNull(at)?.number, pages, chapters.getOrNull(at + 1).takeIf { at >= 0 }, next)
+        Pages(moduleId, manga, chapterHref, chapters.getOrNull(at)?.name().orEmpty(), chapters.getOrNull(at)?.number, pages, chapters.getOrNull(at - 1), chapters.getOrNull(at + 1).takeIf { at >= 0 }, next)
     }
 }
+
+/** Manga whose pages turned out to be long strips, so their next chapter starts out as one. */
+private val strips = mutableSetOf<String>()
 
 /** How a chapter is read; the names are the ones the Apple app stores. */
 @Suppress("EnumEntryName")
@@ -154,6 +160,14 @@ enum class ReadingMode(val label: Int) {
     vertical(R.string.reader_vertical),
     pagedLTR(R.string.reader_left_to_right),
     pagedRTL(R.string.reader_right_to_left),
+}
+
+/** How wide a scrolling chapter is at most: filling a TV, a page is several screens tall. */
+@Suppress("EnumEntryName")
+enum class PageWidth(val label: Int, val max: Dp) {
+    normal(R.string.reader_width_normal, 640.dp),
+    wide(R.string.reader_width_wide, 800.dp),
+    full(R.string.reader_width_full, Dp.Infinity),
 }
 
 /** How far the reader is zoomed in. A point p of the content is drawn at offset + p * scale. */
@@ -188,20 +202,22 @@ class Zoom {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chapterName: String, number: Double?, pages: List<MangaPage>, following: MangaChapter?, next: (MangaChapter) -> Unit) {
+private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chapterName: String, number: Double?, pages: List<MangaPage>, previous: MangaChapter?, following: MangaChapter?, next: (MangaChapter) -> Unit) {
     val context = LocalContext.current
     val place = remember {
         placeIn(moduleId, manga)?.takeIf { it.chapterHref == chapterHref && !it.done(Core.library.readChapters(moduleId, manga.href).toSet()) }
     }
     val startPage = (place?.page ?: 0).coerceIn(0, pages.lastIndex)
-    fun paged() = Settings.readingMode != ReadingMode.vertical
+    // A webtoon's page is many screens tall: fitted on one, it would be a sliver nobody can read.
+    var long by remember { mutableStateOf(manga.href in strips) }
+    fun paged() = Settings.readingMode != ReadingMode.vertical && !long
     val list = rememberLazyListState(initialFirstVisibleItemIndex = startPage)
     // The page after the last one offers the next chapter.
     val pager = rememberPagerState(startPage) { pages.size + 1 }
     fun current() = if (paged()) pager.currentPage else list.firstVisibleItemIndex
     val zoom = remember { Zoom() }
     // How far into the first page to go once its height is known; until then it's also what is saved.
-    var pending by remember { mutableStateOf(place?.pageFraction?.takeIf { it > 0 && !paged() }) }
+    var pending by remember { mutableStateOf(place?.pageFraction?.takeIf { it > 0 }) }
     // Width over height of the pages seen, so one scrolled back to has its size right away.
     val ratios = remember { mutableStateMapOf<Int, Float>() }
     // Pages that have been on screen, to tell which are first reached from the one below.
@@ -226,7 +242,8 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
     }
     LaunchedEffect(Unit) {
         // The end counts once what follows the last page is on screen.
-        snapshotFlow { current() to (if (paged()) pager.settledPage == pages.size else list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == pages.size) }.collect { (_, end) ->
+        snapshotFlow { current() to (if (paged()) pager.settledPage == pages.size else list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == pages.size) }.collect { (page, end) ->
+            if (paged() && page != startPage) pending = null
             if (end && !ended) {
                 ended = true
                 if (number != null) Account.track(moduleId, manga, number)
@@ -247,7 +264,7 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
     val mode = remember { FocusRequester() }
     val atEnd by remember { derivedStateOf { if (paged()) pager.settledPage == pages.size else !list.canScrollForward && list.layoutInfo.totalItemsCount > 0 } }
     val tv = isTv()
-    LaunchedEffect(atEnd, info, Settings.readingMode) {
+    LaunchedEffect(atEnd, info, Settings.readingMode, long) {
         // What gets the focus may only be laid out with this frame.
         withFrameNanos {}
         (if (info && tv) mode else if (atEnd && following != null) button else strip).requestFocus()
@@ -347,8 +364,8 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
         zoom.height = constraints.maxHeight.toFloat()
         // The size changed under the zoom: rotated, or a split screen dragged.
         LaunchedEffect(constraints) { zoom.reset() }
-        // Filling a TV or a tablet on its side, a page would be several screens tall.
-        val shown = minOf(maxWidth, 640.dp)
+        val room = maxWidth
+        val shown = minOf(room, Settings.pageWidth.max)
         val width = with(LocalDensity.current) { shown.roundToPx() }
 
         LaunchedEffect(ratios[startPage]) {
@@ -397,7 +414,13 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
                             end()
                         } else {
                             // As large as the file is, for zooming in.
-                            PageImage(context, pages[i], i, pages.size, Size.ORIGINAL, attempt, failed, Modifier.fillMaxSize()) {}
+                            PageImage(context, pages[i], i, pages.size, Size.ORIGINAL, attempt, failed, Modifier.fillMaxSize()) { ratio ->
+                                if (ratio < 0.4f && !long) {
+                                    list.requestScrollToItem(pager.currentPage)
+                                    strips += manga.href
+                                    long = true
+                                }
+                            }
                         }
                     }
                 }
@@ -413,13 +436,17 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
                 }
             }
             Box(zoomed.fillMaxSize().nestedScroll(rest), Alignment.TopCenter) {
-                LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), list) {
+                LazyColumn(Modifier.width(shown).fillMaxHeight(), list) {
                     items(pages.size) { i ->
                         val fromBelow = remember { (i + 1 in met).also { met += i } }
                         PageImage(
                             context, pages[i], i, pages.size, Size(Dimension(width), Dimension.Undefined), attempt, failed,
                             Modifier.fillMaxWidth().aspectRatio(ratios[i] ?: (2f / 3f)),
                         ) { ratio ->
+                            if (ratio < 0.4f) {
+                                strips += manga.href
+                                long = true
+                            }
                             // Scrolled up into: it grows upwards, so what is being read stays put.
                             if (fromBelow && i !in ratios && i == list.firstVisibleItemIndex) {
                                 list.requestScrollToItem(i, (list.firstVisibleItemScrollOffset + width / ratio - width * 1.5f).toInt().coerceAtLeast(0))
@@ -433,18 +460,43 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
         }
         AnimatedVisibility(info, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
             val page by remember { derivedStateOf { (current() + 1).coerceAtMost(pages.size) } }
-            Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.8f)).systemBarsPadding().padding(16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.92f)).systemBarsPadding().padding(vertical = if (tv) 28.dp else 16.dp), Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.edges(), Arrangement.spacedBy(16.dp)) {
                     Text("${manga.title} · $chapterName", Modifier.weight(1f), Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(stringResource(R.string.library_progress, page, pages.size), color = Color.White)
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    for (each in ReadingMode.entries) {
+                if (previous != null || following != null) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).edges(), Arrangement.spacedBy(8.dp)) {
+                        previous?.let { OutlinedButton({ next(it) }) { Text(stringResource(R.string.manga_previous, it.name()), maxLines = 1) } }
+                        following?.let { OutlinedButton({ next(it) }) { Text(stringResource(R.string.manga_next, it.name()), maxLines = 1) } }
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()).edges(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    if (long) Text(stringResource(R.string.reader_long), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)
+                    else for (each in ReadingMode.entries) {
                         val chosen = Settings.readingMode == each
                         FilterChip(
                             chosen, { read(each) }, { Text(stringResource(each.label)) },
                             (if (chosen) Modifier.focusRequester(mode) else Modifier),
                         )
+                    }
+                    if (!paged() && (tv || room > PageWidth.normal.max)) {
+                        Spacer(Modifier.width(16.dp))
+                        for (each in PageWidth.entries) {
+                            val chosen = Settings.pageWidth == each
+                            FilterChip(
+                                chosen,
+                                {
+                                    // What is being read stays at the top.
+                                    val grown = minOf(room, each.max) / shown
+                                    zoom.reset()
+                                    list.requestScrollToItem(list.firstVisibleItemIndex, (list.firstVisibleItemScrollOffset * grown).toInt())
+                                    Settings.pageWidth = each
+                                },
+                                { Text(stringResource(each.label)) },
+                                (if (chosen && long) Modifier.focusRequester(mode) else Modifier),
+                            )
+                        }
                     }
                 }
             }

@@ -49,6 +49,11 @@ allow installing from the app you open it with; a newer APK installs over the ol
   Rows and grids keep the focused poster in one place (`Pinned`), so its title is never cut off.
 - The player's controls are the app's own (`PlayerControls.kt`), for remote and touch. Screenshots of a TV show
   its video as black; `dumpsys SurfaceFlinger --latency` on the SurfaceView tells whether frames arrive.
+- Subtitles (`Subtitles.kt`): styled scripts (.ass, .ssa), beside the video or inside an MKV, are drawn by libass
+  with their own fonts; plain ones take the size, color, background and position from Settings. Both can be moved
+  in time. Tracks and timing are remembered for each show.
+- Openings, recaps, credits and previews are skipped, or offered with a button, where their times are known
+  (Anira, IntroDB, TheIntroDB, through the core). Holding OK or a finger plays at double speed.
 - Downloads: with Download switched on, choosing an episode or chapter keeps it on the device. Media3 runs
   one queue for both, in the background, and goes on where it stopped; an episode is kept in the best
   quality with its subtitles. All of it is in `no_backup/downloads`, which Android's backups leave out.
@@ -86,3 +91,6 @@ a build is signed with Android's debug key and can't install over the released a
 ## License
 
 [PolyForm Noncommercial 1.0.0](LICENSE)
+
+Styled subtitles use [libass-android](https://github.com/peerless2012/libass-android) (MIT), which includes
+[libass](https://github.com/libass/libass) (ISC), FreeType, FriBidi (LGPL 2.1), HarfBuzz and Fontconfig.

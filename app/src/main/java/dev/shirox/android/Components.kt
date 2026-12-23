@@ -87,6 +87,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -458,7 +459,7 @@ fun KindChips(manga: Boolean, choose: (Boolean) -> Unit) {
 }
 
 /** Posters in as many columns as fit. */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun PosterGrid(state: LazyGridState = rememberLazyGridState(), scrolls: Boolean = true, content: LazyGridScope.() -> Unit) {
     val tv = isTv()
@@ -466,9 +467,12 @@ fun PosterGrid(state: LazyGridState = rememberLazyGridState(), scrolls: Boolean 
     // The row the remote is on comes to the top, so its titles always show.
     val pinned = with(LocalDensity.current) { Pinned(20.dp.toPx()) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides if (tv) pinned else LocalBringIntoViewSpec.current) {
+        // Down from the wide search field would land on whatever is under its middle.
+        val start = remember { FocusRequester() }
+        val enter = if (tv) Modifier.focusProperties { enter = { if (it == FocusDirection.Down) start else FocusRequester.Default } }.focusGroup().focusRequester(start).focusGroup() else Modifier
         LazyVerticalGrid(
             columns = GridCells.Adaptive(110.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = enter.fillMaxSize(),
             state = state,
             contentPadding = PaddingValues(edges.start, if (tv) 20.dp else 16.dp, edges.end, if (tv) 48.dp else 16.dp),
             horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 12.dp),

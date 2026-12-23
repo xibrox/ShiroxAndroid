@@ -80,9 +80,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")
-    implementation("androidx.media3:media3-exoplayer:1.5.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
-    implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.media3:media3-exoplayer:1.8.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.8.1")
+    implementation("androidx.media3:media3-ui:1.8.1")
+    // Styled subtitles (.ass, .ssa) drawn by libass: beside the video or inside an MKV, with the fonts that come along. Built against this Media3.
+    implementation("io.github.peerless2012:ass-media:0.5.1")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
     // Scripts in every frame of a hidden page, and muting it, for modules' networkFetch.
     implementation("androidx.webkit:webkit:1.12.1")

@@ -2,10 +2,14 @@ package dev.shirox.android
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.text.format.Formatter
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,10 +24,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -31,47 +45,87 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** App settings, kept in SharedPreferences under the same keys the Apple app uses. */
 object Settings {
-    private const val AUTO_NEXT = "autoNextEpisode"
-    private const val TITLE_PRIORITY = "titleLanguagePriority"
-    private const val READING_MODE = "mangaReadingMode"
-    val titleLanguages = listOf("english", "romaji", "native")
     private lateinit var prefs: SharedPreferences
-    // Compose state, so screens update as soon as a setting changes.
-    private val autoNext = mutableStateOf(true)
-    private val priority = mutableStateOf(titleLanguages)
-    private val reading = mutableStateOf(ReadingMode.vertical)
+    private val all = mutableListOf<Setting<*>>()
+
+    /** Compose state, so screens update as soon as a setting changes. */
+    private class Setting<T>(val default: T, val read: (SharedPreferences) -> T?, val write: SharedPreferences.Editor.(T) -> Unit) : ReadWriteProperty<Settings, T> {
+        private val now = mutableStateOf(default)
+
+        init {
+            all += this
+        }
+
+        fun load() {
+            now.value = read(prefs) ?: default
+        }
+
+        override fun getValue(thisRef: Settings, property: KProperty<*>) = now.value
+        override fun setValue(thisRef: Settings, property: KProperty<*>, value: T) {
+            now.value = value
+            prefs.edit().apply { write(value) }.apply()
+        }
+    }
+
+    private fun flag(key: String, default: Boolean) = Setting(default, { it.getBoolean(key, default) }, { putBoolean(key, it) })
+    private fun number(key: String, default: Int) = Setting(default, { it.getInt(key, default) }, { putInt(key, it) })
+    private fun text(key: String, default: String) = Setting(default, { it.getString(key, default) }, { putString(key, it) })
+    private inline fun <reified T : Enum<T>> choice(key: String, default: T) =
+        Setting(default, { prefs -> enumValues<T>().firstOrNull { it.name == prefs.getString(key, null) } }, { putString(key, it.name) })
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        autoNext.value = prefs.getBoolean(AUTO_NEXT, true)
-        priority.value = prefs.getString(TITLE_PRIORITY, null)?.split(",")?.filter { it in titleLanguages } ?: titleLanguages
-        reading.value = ReadingMode.entries.firstOrNull { it.name == prefs.getString(READING_MODE, null) } ?: ReadingMode.vertical
+        all.forEach { it.load() }
     }
 
     /** How manga opens, chosen in the reader. */
-    var readingMode: ReadingMode
-        get() = reading.value
-        set(value) {
-            reading.value = value
-            prefs.edit().putString(READING_MODE, value.name).apply()
-        }
+    var readingMode by choice("mangaReadingMode", ReadingMode.vertical)
+    /** How wide a scrolling chapter is on a screen with room to spare, chosen in the reader. */
+    var pageWidth by choice("mangaPageWidth", PageWidth.normal)
 
-    var autoNextEpisode: Boolean
-        get() = autoNext.value
-        set(value) {
-            autoNext.value = value
-            prefs.edit().putBoolean(AUTO_NEXT, value).apply()
-        }
+    var autoNextEpisode by flag("autoNextEpisode", true)
+    /** Jumps over openings, recaps, credits and previews, each once an episode. */
+    var autoSkip by flag("autoSkipSegments", true)
+    /** Plays an episode on the stream its show was last watched on, without asking. */
+    var sameStream by flag("autoPickLastStream", false)
+    /** Seconds. */
+    var skipLength by number("playerSkipShort", 10)
+    val skipLengths = listOf(5, 10, 15, 30)
+    /** The most lines a stream plays at unless another is picked in the player; "auto" for what the connection can take. */
+    var quality by text("preferredQuality", "auto")
+    val qualities = listOf("auto", "1080", "720", "480")
+    /** A language code, or empty for what the stream and the device say. */
+    var audioLanguage by text("preferredAudioLanguage", "")
+    val audioLanguages = listOf("", "ja", "en")
+    /** How much of an episode counts as watching it, here and on AniList, in percent. */
+    var watched by number("watchedPercentage", 90)
+    val watchedChoices = listOf(75, 80, 85, 90, 95)
 
+    var subtitleSize by choice("subtitle.size", SubtitleSize.normal)
+    var subtitleColor by choice("subtitle.color", SubtitleColor.white)
+    var subtitleBack by choice("subtitle.back", SubtitleBack.outline)
+    var subtitlePlace by choice("subtitle.place", SubtitlePlace.normal)
+
+    val titleLanguages = listOf("english", "romaji", "native")
     /** Which AniList title to show, in order of preference. */
-    val titlePriority: List<String> get() = priority.value
+    var titlePriority by Setting(
+        titleLanguages,
+        { prefs -> prefs.getString("titleLanguagePriority", null)?.split(",")?.filter { it in titleLanguages }?.ifEmpty { null } },
+        { putString("titleLanguagePriority", it.joinToString(",")) },
+    )
+        private set
 
     fun showTitleFirst(language: String) {
-        priority.value = listOf(language) + (titleLanguages - language)
-        prefs.edit().putString(TITLE_PRIORITY, priority.value.joinToString(",")).apply()
+        titlePriority = listOf(language) + (titleLanguages - language)
     }
 }
 
@@ -84,33 +138,37 @@ fun SettingsScreen(open: (Screen) -> Unit) {
                 stringResource(R.string.modules_title), { open(Screen.ModuleList) }, Modifier.remembersFocus("modules", first = true),
                 trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = faint()) },
             )
-            val autoNext = Settings.autoNextEpisode
-            Tile(
-                stringResource(R.string.settings_auto_next_episode), { Settings.autoNextEpisode = !autoNext },
-                Modifier.semantics {
-                    role = Role.Switch
-                    toggleableState = ToggleableState(autoNext)
-                },
-                note = stringResource(R.string.settings_auto_next_episode_note),
-                // The row toggles it, so the switch itself takes no focus or clicks.
-                trailing = { Switch(checked = autoNext, onCheckedChange = null) },
-            )
+
+            Heading(R.string.settings_playback)
+            Toggle(R.string.settings_auto_skip, R.string.settings_auto_skip_note, Settings.autoSkip) { Settings.autoSkip = it }
+            Toggle(R.string.settings_auto_next_episode, R.string.settings_auto_next_episode_note, Settings.autoNextEpisode) { Settings.autoNextEpisode = it }
+            Toggle(R.string.settings_same_stream, R.string.settings_same_stream_note, Settings.sameStream) { Settings.sameStream = it }
+            Group(stringResource(R.string.settings_quality)) {
+                Chips(Settings.qualities, Settings.quality, { if (it == "auto") stringResource(R.string.player_automatic) else stringResource(R.string.player_height, it.toInt()) }) { Settings.quality = it }
+                Note(stringResource(R.string.settings_quality_note))
+            }
+            Group(stringResource(R.string.settings_audio_language)) {
+                Chips(Settings.audioLanguages, Settings.audioLanguage, { stringResource(when (it) { "ja" -> R.string.settings_audio_japanese; "en" -> R.string.settings_title_english; else -> R.string.player_automatic }) }) { Settings.audioLanguage = it }
+                Note(stringResource(R.string.settings_audio_language_note))
+            }
+            Group(stringResource(R.string.settings_skip_length)) {
+                Chips(Settings.skipLengths, Settings.skipLength, { stringResource(R.string.settings_seconds, it) }) { Settings.skipLength = it }
+            }
+            Group(stringResource(R.string.settings_watched)) {
+                Chips(Settings.watchedChoices, Settings.watched, { stringResource(R.string.settings_percent, it) }) { Settings.watched = it }
+                Note(stringResource(R.string.settings_watched_note))
+            }
+
+            Heading(R.string.player_subtitles)
+            Column(Modifier.fillMaxWidth().clip(tileShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                SubtitleLook()
+            }
+
+            Heading(R.string.settings_library)
             Group(stringResource(R.string.settings_title_language)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val names = mapOf(
-                        "english" to R.string.settings_title_english,
-                        "romaji" to R.string.settings_title_romaji,
-                        "native" to R.string.settings_title_native,
-                    )
-                    Settings.titleLanguages.forEach { language ->
-                        FilterChip(
-                            selected = Settings.titlePriority.first() == language,
-                            onClick = { Settings.showTitleFirst(language) },
-                            label = { Text(stringResource(names.getValue(language))) },
-                            modifier = Modifier,
-                        )
-                    }
-                }
+                Chips(Settings.titleLanguages, Settings.titlePriority.first(), {
+                    stringResource(when (it) { "english" -> R.string.settings_title_english; "romaji" -> R.string.settings_title_romaji; else -> R.string.settings_title_native })
+                }) { Settings.showTitleFirst(it) }
                 Note(stringResource(R.string.settings_title_language_note))
             }
             Group(stringResource(R.string.settings_anilist)) {
@@ -134,9 +192,77 @@ fun SettingsScreen(open: (Screen) -> Unit) {
                     }
                 }
             }
+
+            Heading(R.string.settings_app)
+            ClearCache()
+            val context = LocalContext.current
+            Note(stringResource(R.string.settings_version, remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }))
         }
     }
 }
+
+/** Artwork is all that is kept outside the library and the downloads, and it comes back as it is looked at. */
+@Composable
+private fun ClearCache() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val images = SingletonImageLoader.get(context)
+    var size by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(Unit) { size = withContext(Dispatchers.IO) { images.diskCache?.size } }
+    Tile(
+        stringResource(R.string.settings_clear_cache),
+        {
+            scope.launch {
+                images.memoryCache?.clear()
+                size = withContext(Dispatchers.IO) { images.diskCache?.run { clear(); this.size } }
+            }
+        },
+        note = stringResource(R.string.settings_clear_cache_note, Formatter.formatShortFileSize(context, size ?: 0)),
+    )
+}
+
+/** How plain subtitles look, here and in the player, where the picture shows it at once. */
+@Composable
+fun SubtitleLook() {
+    Label(R.string.subtitles_size)
+    Chips(SubtitleSize.entries, Settings.subtitleSize, { stringResource(it.label) }) { Settings.subtitleSize = it }
+    Label(R.string.subtitles_color)
+    Chips(SubtitleColor.entries, Settings.subtitleColor, { stringResource(it.label) }) { Settings.subtitleColor = it }
+    Label(R.string.subtitles_background)
+    Chips(SubtitleBack.entries, Settings.subtitleBack, { stringResource(it.label) }) { Settings.subtitleBack = it }
+    Label(R.string.subtitles_position)
+    Chips(SubtitlePlace.entries, Settings.subtitlePlace, { stringResource(it.label) }) { Settings.subtitlePlace = it }
+    Note(stringResource(R.string.subtitles_note))
+}
+
+@Composable
+fun Label(text: Int) = Text(stringResource(text), style = MaterialTheme.typography.titleSmall)
+
+@Composable
+private fun Heading(text: Int) = Text(stringResource(text), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
+@Composable
+private fun <T> Chips(all: List<T>, chosen: T, name: @Composable (T) -> String, choose: (T) -> Unit) {
+    val current = remember { FocusRequester() }
+    // A remote comes to the one chosen, not to whichever is nearest.
+    val enter = if (chosen in all) Modifier.focusProperties { enter = { current } } else Modifier
+    FlowRow(enter.focusGroup(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        all.forEach { each -> FilterChip(each == chosen, { choose(each) }, { Text(name(each)) }, if (each == chosen) Modifier.focusRequester(current) else Modifier) }
+    }
+}
+
+@Composable
+private fun Toggle(title: Int, note: Int, on: Boolean, set: (Boolean) -> Unit) = Tile(
+    stringResource(title), { set(!on) },
+    Modifier.semantics {
+        role = Role.Switch
+        toggleableState = ToggleableState(on)
+    },
+    note = stringResource(note),
+    // The row toggles it, so the switch itself takes no focus or clicks.
+    trailing = { Switch(checked = on, onCheckedChange = null) },
+)
 
 @Composable
 private fun Group(title: String, content: @Composable () -> Unit) =

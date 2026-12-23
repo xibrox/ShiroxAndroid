@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
@@ -13,6 +15,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -29,8 +34,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,8 +104,8 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
         nextToRead(list, place, read)?.let { read(it) }
     }
 
-    Column(Modifier.systemBarsPadding()) {
-        TopBar(manga.title) { DownloadChip(downloading) { downloading = it } }
+    val tv = isTv()
+    val body = @Composable {
         LoadView(chapters, { TileBones() }) { list ->
             if (list.isEmpty()) {
                 EmptyView(Icons.Filled.Warning, stringResource(R.string.manga_no_chapters))
@@ -116,50 +123,96 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
             // over once it's completed.
             val tracked = (entry as? Load.Ready)?.value?.takeIf { it.status != ListStatus.COMPLETED }?.progress ?: 0
             val next = nextToRead(list, place, read, tracked)
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(240.dp),
-                contentPadding = LocalEdges.current.let { PaddingValues(it.start, 16.dp, it.end, 40.dp) },
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(Modifier.appear(), Arrangement.spacedBy(12.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Cover(manga.image.ifEmpty { null }, null, Modifier.width(124.dp).aspectRatio(2f / 3f).clip(posterShape))
-                            Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                                if (next != null) {
-                                    Button({ read(next) }, Modifier.remembersFocus("read", first = true)) {
-                                        Text(if (place == null && next == list.first()) stringResource(R.string.manga_read) else stringResource(R.string.manga_continue, next.name()), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                if (link != null) TrackingButton(link) { open(Screen.LinkManga(moduleId, manga)) }
-                                if (entry != null) ListEntryButton(entry, anilistId, manga.title, (entry as? Load.Ready)?.value?.chapters, manga = true)
-                            }
-                        }
-                        (about as? Load.Ready)?.value?.let { details ->
-                            // Taken from the site's page, often with its HTML entities.
-                            val text = remember(details) { Html.fromHtml(details.description.replace("\n", "<br>"), Html.FROM_HTML_MODE_COMPACT).toString().trim() }
-                            if (details.tags.isNotEmpty()) {
-                                Text(details.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                            Synopsis(text)
-                        }
+            val buttons = @Composable {
+                if (next != null) {
+                    Button({ read(next) }, Modifier.remembersFocus("read", first = true)) {
+                        Text(if (place == null && next == list.first()) stringResource(R.string.manga_read) else stringResource(R.string.manga_continue, next.name()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                itemsIndexed(list, key = { _, chapter -> chapter.href }) { i, chapter ->
-                    val kept = Downloads.chapter(moduleId, chapter.href)
-                    val done = chapter.href in read
-                    Tile(
-                        chapter.name(), { if (!downloading) read(chapter) else if (kept == null) Downloads.add(moduleId, manga, chapter) },
-                        Modifier.appear(i).remembersFocus(chapter.href), dim = done,
-                        trailing = {
-                            DownloadMark(kept)
-                            if (done) Icon(Icons.Filled.Check, stringResource(R.string.manga_read_mark), Modifier.size(18.dp))
-                            else if (downloading && kept == null) Icon(Icons.Filled.Add, null, Modifier.size(18.dp), faint())
-                        },
-                    )
+                if (link != null) TrackingButton(link) { open(Screen.LinkManga(moduleId, manga)) }
+                if (entry != null) ListEntryButton(entry, anilistId, manga.title, (entry as? Load.Ready)?.value?.chapters, manga = true)
+            }
+            val details = (about as? Load.Ready)?.value
+            // Taken from the site's page, often with its HTML entities.
+            val text = remember(details) { details?.let { Html.fromHtml(it.description.replace("\n", "<br>"), Html.FROM_HTML_MODE_COMPACT).toString().trim() }.orEmpty() }
+            val tags = @Composable {
+                if (!details?.tags.isNullOrEmpty()) {
+                    Text(details!!.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
+            // A TV shows the manga on the left while the chapters scroll, from the one to go on with.
+            val at = remember(list) { nextToRead(list, place, read)?.let(list::indexOf) ?: list.lastIndex }
+            val grid = @Composable { modifier: Modifier ->
+                val edges = LocalEdges.current
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(if (tv) 180.dp else 240.dp),
+                    modifier = modifier,
+                    state = rememberLazyGridState(if (tv) at else 0),
+                    contentPadding = if (tv) PaddingValues(12.dp, 40.dp, edges.end, 40.dp) else PaddingValues(edges.start, 16.dp, edges.end, 40.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (!tv) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(Modifier.appear(), Arrangement.spacedBy(12.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Cover(manga.image.ifEmpty { null }, null, Modifier.width(124.dp).aspectRatio(2f / 3f).clip(posterShape))
+                                Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) { buttons() }
+                            }
+                            tags()
+                            if (text.isNotEmpty()) Synopsis(text)
+                        }
+                    }
+                    itemsIndexed(list, key = { _, chapter -> chapter.href }) { i, chapter ->
+                        val kept = Downloads.chapter(moduleId, chapter.href)
+                        val done = chapter.href in read
+                        Tile(
+                            chapter.name(), { if (!downloading) read(chapter) else if (kept == null) Downloads.add(moduleId, manga, chapter) },
+                            Modifier.appear(i).remembersFocus(chapter.href, first = next == null && i == at), dim = done,
+                            trailing = {
+                                DownloadMark(kept)
+                                if (done) Icon(Icons.Filled.Check, stringResource(R.string.manga_read_mark), Modifier.size(18.dp))
+                                else if (downloading && kept == null) Icon(Icons.Filled.Add, null, Modifier.size(18.dp), faint())
+                            },
+                        )
+                    }
+                }
+            }
+            if (!tv) {
+                grid(Modifier)
+                return@LoadView
+            }
+            Row {
+                Column(
+                    Modifier.width(380.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = LocalEdges.current.start, end = 28.dp, top = 40.dp, bottom = 40.dp),
+                    Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
+                        Cover(manga.image.ifEmpty { null }, null, Modifier.width(110.dp).aspectRatio(2f / 3f).clip(posterShape))
+                        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                            Text(manga.title, style = MaterialTheme.typography.titleLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${module.manifest.sourceName}  ·  ${pluralStringResource(R.plurals.manga_chapters, list.size, list.size)}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    tags()
+                    buttons()
+                    if (text.isNotEmpty()) TvSynopsis(manga.title, text)
+                    DownloadChip(downloading) { downloading = it }
+                }
+                grid(Modifier.weight(1f))
+            }
+        }
+    }
+    if (tv) {
+        Backdrop(manga.image.ifEmpty { null }, 0.25f)
+        // Its own title comes with the chapters; until then the page still says what it is.
+        if ((chapters as? Load.Ready)?.value.isNullOrEmpty()) Column { TopBar(manga.title); body() } else body()
+    } else {
+        Column(Modifier.systemBarsPadding()) {
+            TopBar(manga.title) { DownloadChip(downloading) { downloading = it } }
+            body()
         }
     }
 }
@@ -168,7 +221,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
 @Composable
 private fun TrackingButton(found: Load<List<MangaLink>>, change: () -> Unit) {
     val link = (found as? Load.Ready)?.value?.firstOrNull()
-    OutlinedButton(onClick = change, modifier = Modifier) {
+    OutlinedButton(onClick = change, modifier = Modifier.remembersFocus("tracking")) {
         val text = when {
             found is Load.Loading -> stringResource(R.string.manga_link_loading)
             link == null -> stringResource(R.string.manga_link)

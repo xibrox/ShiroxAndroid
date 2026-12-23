@@ -181,7 +181,8 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         find(episode.href) {
             // Not cached: stream URLs expire.
             val streams = withContext(Dispatchers.IO) { Modules.ask(module) { it.streams(episode.href) } }
-            val preferred = streams.firstOrNull { preferredStream != null && it.title == preferredStream }
+            val wanted = preferredStream ?: if (Settings.sameStream) Core.library.continueWatching().firstOrNull { it.showKey == showKey }?.streamTitle else null
+            val preferred = streams.firstOrNull { wanted != null && it.title == wanted }
             when {
                 streams.isEmpty() -> failure = NoStreams()
                 preferred != null -> use(preferred, progress)

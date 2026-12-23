@@ -1,7 +1,9 @@
 package dev.shirox.android
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
@@ -12,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -35,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
@@ -43,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,6 +76,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -79,6 +85,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
@@ -86,16 +93,26 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.DefaultTrackNameProvider
+import dev.shirox.core.SkipKind
+import dev.shirox.core.SkipSegment
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
-private const val SKIP = 10_000L
+/** An opening's length, for shows whose own times aren't known. */
+private const val OPENING = 85
+/** How long the skip button stays on a bare picture, where OK works it instead of pausing. */
+private const val OFFER = 10_000L
+private const val HELD_SPEED = 2f
+private const val DELAY_STEP = 250L
 private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
 /** What the controls show of [player], and where scrubbing is heading. */
-class PlayerState(val player: ExoPlayer) {
+@OptIn(UnstableApi::class)
+class PlayerState(context: Context, val player: ExoPlayer, private val subtitles: Subtitles, private val show: String) {
     var playing by mutableStateOf(player.playWhenReady)
     var waiting by mutableStateOf(true)
     var ended by mutableStateOf(false)
@@ -107,8 +124,37 @@ class PlayerState(val player: ExoPlayer) {
     var duration by mutableLongStateOf(0)
     /** Set while scrubbing: the picture follows once it stops, not for every press on the way. */
     var target by mutableStateOf<Long?>(null)
+    var segments by mutableStateOf(emptyList<SkipSegment>())
+    /** Skipped by itself already: going back into one means wanting to see it. */
+    val skipped = mutableSetOf<SkipKind>()
+    var screen by mutableStateOf(IntSize.Zero)
+    var picture by mutableFloatStateOf(0f)
+    /** The picture covers the screen, its edges cut off. */
+    var fill by mutableStateOf(false)
+    /** The controls are over the picture's lower edge. */
+    var covered by mutableStateOf(false)
+    /** Playing faster for as long as a key or finger is held. */
+    var boosted by mutableStateOf(false)
+        private set
+    private var before = 1f
+    private var remembered = false
+    private val names = DefaultTrackNameProvider(context.resources)
+    private var shift by mutableLongStateOf(0)
 
     val listener = object : Player.Listener {
+        override fun onVideoSizeChanged(size: VideoSize) {
+            picture = if (size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else 0f
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            if (remembered || tracks.isEmpty) return
+            remembered = true
+            val choice = TrackMemory.of(show)
+            named(tracks, C.TRACK_TYPE_AUDIO).firstOrNull { it.name == choice.audio }?.let { select(it) }
+            if (choice.subtitle == TrackChoice.OFF) hideSubtitles()
+            else named(tracks, C.TRACK_TYPE_TEXT).firstOrNull { it.name == choice.subtitle }?.let { select(it) }
+        }
+
         override fun onEvents(player: Player, events: Player.Events) {
             playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
             waiting = player.playbackState == Player.STATE_BUFFERING
@@ -125,6 +171,67 @@ class PlayerState(val player: ExoPlayer) {
         buffered = player.bufferedPosition
         duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0
     }
+
+    /** A track as it is listed. */
+    class Named(val group: Tracks.Group, val index: Int, val name: String) {
+        val chosen get() = group.isTrackSelected(index)
+    }
+
+    fun named(tracks: Tracks, type: Int): List<Named> = tracks.groups.filter { it.type == type }.flatMap { group ->
+        (0 until group.length).filter { group.isTrackSupported(it) }.map { Triple(group, it, group.getTrackFormat(it)) }
+    }
+        // ExoPlayer always offers closed captions in HLS, whether there are any or not.
+        .filterNot { (_, _, format) -> format.sampleMimeType == MimeTypes.APPLICATION_CEA608 && format.language == null && format.label == null }
+        // The same sound at several bitrates is one choice, the one playing first.
+        .sortedByDescending { (group, i) -> group.isTrackSelected(i) }.distinctBy { (_, _, format) -> Triple(format.language, format.label, format.channelCount) }
+        .map { (group, i, format) ->
+            // Their own titles tell tracks of one language apart ("Signs", "Commentary").
+            val name = names.getTrackName(format)
+            Named(group, i, listOfNotNull(format.label, name).distinct().joinToString(" · "))
+        }
+
+    private fun select(track: Named) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(track.group.type, false).setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, track.index)).build()
+    }
+
+    private fun hideSubtitles() {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+    }
+
+    /** Picked by hand, so the show's next episode starts with it too. */
+    fun pick(track: Named) {
+        select(track)
+        TrackMemory.change(show) { if (track.group.type == C.TRACK_TYPE_AUDIO) it.copy(audio = track.name) else it.copy(subtitle = track.name) }
+    }
+
+    fun pickNoSubtitles() {
+        hideSubtitles()
+        TrackMemory.change(show) { it.copy(subtitle = TrackChoice.OFF) }
+    }
+
+    /** Subtitles come this much later, or earlier when below zero. */
+    var delay: Long
+        get() = shift
+        set(value) {
+            shift = value
+            subtitles.delayMs = value
+            TrackMemory.change(show) { it.copy(delayMs = value) }
+        }
+
+    init {
+        shift = TrackMemory.of(show).delayMs
+        subtitles.delayMs = shift
+    }
+
+    fun boost(on: Boolean) {
+        if (on == boosted) return
+        if (on) before = player.playbackParameters.speed
+        boosted = on
+        player.setPlaybackSpeed(if (on) HELD_SPEED else before)
+    }
+
+    fun skipPast(segment: SkipSegment) = land(segment.endMs?.coerceAtMost(duration) ?: duration)
 
     fun toggle() {
         when {
@@ -145,7 +252,29 @@ class PlayerState(val player: ExoPlayer) {
     }
 }
 
-private enum class Panel(val label: Int) { SUBTITLES(R.string.player_subtitles), AUDIO(R.string.player_audio), QUALITY(R.string.player_quality), SPEED(R.string.player_speed) }
+/** The part of the episode that can be skipped at [position]; none for the last second of one, or when its times can't be this video's. */
+internal fun segmentAt(segments: List<SkipSegment>, position: Long, duration: Long): SkipSegment? = segments.firstOrNull {
+    val end = it.endMs ?: duration
+    position in it.startMs until end - 1000 && it.startMs < duration && end - it.startMs < duration / 2
+}
+
+private fun SkipKind.offer() = when (this) {
+    SkipKind.INTRO -> R.string.player_skip_intro
+    SkipKind.RECAP -> R.string.player_skip_recap
+    SkipKind.CREDITS -> R.string.player_skip_credits
+    SkipKind.PREVIEW -> R.string.player_skip_preview
+}
+
+private fun SkipKind.done() = when (this) {
+    SkipKind.INTRO -> R.string.player_skipped_intro
+    SkipKind.RECAP -> R.string.player_skipped_recap
+    SkipKind.CREDITS -> R.string.player_skipped_credits
+    SkipKind.PREVIEW -> R.string.player_skipped_preview
+}
+
+private enum class Panel(val label: Int) {
+    SUBTITLES(R.string.player_subtitles), STYLE(R.string.player_style), AUDIO(R.string.player_audio), QUALITY(R.string.player_quality), SPEED(R.string.player_speed), PICTURE(R.string.player_picture)
+}
 
 private class Choice(val label: String, val chosen: Boolean, val choose: () -> Unit)
 
@@ -187,8 +316,28 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
         delay(1500)
         peek = false
     }
+    // What can be skipped here, and what was just skipped by itself.
+    val segment = if (state.target == null) segmentAt(state.segments, state.position, state.duration) else null
+    var skipped by remember { mutableStateOf<SkipKind?>(null) }
+    var offered by remember { mutableStateOf(false) }
+    LaunchedEffect(segment) {
+        offered = segment != null
+        if (segment == null) return@LaunchedEffect
+        if (Settings.autoSkip && state.skipped.add(segment.kind)) {
+            state.skipPast(segment)
+            skipped = segment.kind
+            return@LaunchedEffect
+        }
+        delay(OFFER)
+        offered = false
+    }
+    LaunchedEffect(skipped) {
+        delay(3000)
+        skipped = null
+    }
     LaunchedEffect(state.ended, state.error) { if (state.ended || state.error != null) shown = true }
     LaunchedEffect(shown, state.error != null) {
+        state.covered = shown
         if (!tv) return@LaunchedEffect
         withFrameNanos {}
         // The error's own button takes it.
@@ -198,7 +347,7 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
 
     /** [held] is how many times a held key has repeated: the longer, the bigger the steps. */
     fun skip(forward: Boolean, held: Int = 0) {
-        val step = SKIP * when {
+        val step = Settings.skipLength * 1000L * when {
             held < 8 -> 1
             held < 24 -> 3
             else -> 6
@@ -225,9 +374,14 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
                     Key.DirectionLeft -> if (down) skip(false, native.repeatCount)
                     Key.DirectionUp, Key.DirectionDown -> if (down) shown = true
                     // Acts as the key comes up, or the button that appears would be pressed by it too.
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (!down) {
-                        state.toggle()
-                        shown = true
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> when {
+                        down -> if (native.repeatCount > 0 && state.playing) state.boost(true)
+                        state.boosted -> state.boost(false)
+                        segment != null && offered -> state.skipPast(segment)
+                        else -> {
+                            state.toggle()
+                            shown = true
+                        }
                     }
                     else -> return false
                 }
@@ -237,7 +391,8 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
     }
 
     // Back leaves a control for what is around it first, so that can't have the focus as well.
-    Box(Modifier.fillMaxSize().onPreviewKeyEvent(::key).focusRequester(screen).focusable(!shown)) {
+    // Not ::key, which counts as unchanged and would go on with what it first saw.
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { key(it) }.focusRequester(screen).focusable(!shown)) {
         // How a double tap skipped, for a moment.
         var flash by remember { mutableStateOf<Boolean?>(null) }
         LaunchedEffect(flash, state.target) {
@@ -253,6 +408,11 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
                             it.x > size.width * 2 / 3f -> { flash = true; skip(true) }
                             else -> state.toggle()
                         }
+                    },
+                    onLongPress = { if (state.playing) state.boost(true) },
+                    onPress = {
+                        tryAwaitRelease()
+                        state.boost(false)
                     },
                     onTap = { shown = !shown },
                 )
@@ -286,11 +446,11 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
         if (!tv && !failed) {
             AnimatedVisibility(shown, Modifier.align(Alignment.Center), enter = fadeIn() + scaleIn(initialScale = 0.85f), exit = fadeOut() + scaleOut(targetScale = 0.85f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ skip(false) }) { Icon(painterResource(R.drawable.ic_rewind), stringResource(R.string.player_back), Modifier.size(32.dp), Color.White) }
+                    IconButton({ skip(false) }) { Icon(painterResource(R.drawable.ic_rewind), pluralStringResource(R.plurals.player_back, Settings.skipLength, Settings.skipLength), Modifier.size(32.dp), Color.White) }
                     Box(Modifier.size(72.dp), Alignment.Center) {
                         if (!state.waiting) IconButton({ state.toggle(); touched++ }, Modifier.size(72.dp)) { PlayIcon(state.playing, Modifier.size(52.dp)) }
                     }
-                    IconButton({ skip(true) }) { Icon(painterResource(R.drawable.ic_forward), stringResource(R.string.player_forward), Modifier.size(32.dp), Color.White) }
+                    IconButton({ skip(true) }) { Icon(painterResource(R.drawable.ic_forward), pluralStringResource(R.plurals.player_forward, Settings.skipLength, Settings.skipLength), Modifier.size(32.dp), Color.White) }
                 }
             }
             flash?.let { forward ->
@@ -300,7 +460,29 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
                 )
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).then(margins), Arrangement.spacedBy(if (tv) 14.dp else 6.dp)) {
+        val news = skipped?.let { stringResource(it.done()) } ?: if (state.boosted) stringResource(R.string.player_times, HELD_SPEED.toString().removeSuffix(".0")) else null
+        AnimatedContent(news, Modifier.align(Alignment.TopCenter).then(margins), { fadeIn(tween(160)) togetherWith fadeOut(tween(260)) }, label = "news") { text ->
+            if (text != null) Text(text, Modifier.background(Color.Black.copy(alpha = 0.85f), CircleShape).padding(horizontal = 18.dp, vertical = 8.dp), Color.White, style = MaterialTheme.typography.titleMedium)
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(margins), Arrangement.spacedBy(if (tv) 14.dp else 6.dp)) {
+            var held by remember { mutableStateOf(false) }
+            AnimatedVisibility(segment != null && !failed && (shown || offered), Modifier.align(Alignment.End), enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f), exit = fadeOut(tween(200))) {
+                // Goes on showing what it was for while it fades.
+                val last = remember { mutableStateOf(segment) }
+                if (segment != null) last.value = segment
+                last.value?.let { skip ->
+                    DisposableEffect(Unit) {
+                        // Gone under the remote's focus, it hands it on.
+                        onDispose { if (held && shown) runCatching { main.requestFocus() } }
+                    }
+                    TvSurface({ state.skipPast(skip); touched++ }, Modifier.onFocusChanged { held = it.hasFocus }, if (shown && tv) Color.Black.copy(alpha = 0.6f) else Color.White, CircleShape, ink = if (shown && tv) Color.White else Color.Black) {
+                        Row(Modifier.padding(horizontal = 20.dp, vertical = 11.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                            Icon(painterResource(R.drawable.ic_next), null, Modifier.size(18.dp))
+                            Text(stringResource(skip.kind.offer()), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
             AnimatedVisibility((shown || peek) && !failed, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) {
                 SeekBar(state, enabled = shown, onKey = ::skip) {
                     dragging = it
@@ -320,7 +502,8 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
                             Text(stringResource(R.string.player_next), Modifier.padding(start = 6.dp))
                         }
                     }
-                    for (each in Panel.entries) if (choices(each, state).size > 1) PlayerButton({ panel = each }) { Text(stringResource(each.label)) }
+                    if (state.segments.isEmpty()) PlayerButton({ state.skip(OPENING * 1000L) }) { Text(stringResource(R.string.player_skip_opening, OPENING)) }
+                    for (each in Panel.entries) if (if (each == Panel.STYLE) choices(Panel.SUBTITLES, state).isNotEmpty() else choices(each, state).size > 1) PlayerButton({ panel = each }) { Text(stringResource(each.label)) }
                 }
             }
         }
@@ -328,6 +511,10 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
 
     panel?.let { open ->
         SidePanel(stringResource(open.label), { panel = null }) {
+            if (open == Panel.STYLE) return@SidePanel Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                SubtitleTiming(state)
+                SubtitleLook()
+            }
             val all = choices(open, state)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(all) { i, choice ->
@@ -351,33 +538,43 @@ private fun PlayIcon(playing: Boolean, modifier: Modifier) = Crossfade(playing, 
     else Icon(Icons.Filled.PlayArrow, stringResource(R.string.player_play), modifier)
 }
 
+/** Moves subtitles that come too early or too late. */
+@Composable
+private fun SubtitleTiming(state: PlayerState) {
+    Label(R.string.subtitles_timing)
+    val seconds = "%.2f".format(java.util.Locale.getDefault(), abs(state.delay) / 1000f)
+    Text(
+        when {
+            state.delay > 0 -> stringResource(R.string.subtitles_later, seconds)
+            state.delay < 0 -> stringResource(R.string.subtitles_earlier, seconds)
+            else -> stringResource(R.string.subtitles_in_time)
+        },
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton({ state.delay -= DELAY_STEP }, Modifier.startsFocused(isTv())) { Text(stringResource(R.string.subtitles_make_earlier)) }
+        OutlinedButton({ state.delay += DELAY_STEP }) { Text(stringResource(R.string.subtitles_make_later)) }
+    }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 private fun choices(panel: Panel, state: PlayerState): List<Choice> {
     val player = state.player
-    val names = LocalContext.current.resources.let { remember(it) { DefaultTrackNameProvider(it) } }
-    fun of(type: Int) = state.tracks.groups.filter { it.type == type }.flatMap { group ->
-        (0 until group.length).filter { group.isTrackSupported(it) }.map { Triple(group, it, group.getTrackFormat(it)) }
-    }
-        // ExoPlayer always offers closed captions in HLS, whether there are any or not.
-        .filterNot { (_, _, format) -> format.sampleMimeType == MimeTypes.APPLICATION_CEA608 && format.language == null && format.label == null }
-        // The same sound at several bitrates is one choice, the one playing first.
-        .sortedByDescending { (group, i) -> group.isTrackSelected(i) }.distinctBy { (_, _, format) -> Triple(format.language, format.label, format.channelCount) }
-        .map { (group, i, format) ->
-            Choice(names.getTrackName(format), group.isTrackSelected(i)) {
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i)).build()
-            }
-        }
+    fun of(type: Int) = state.named(state.tracks, type).map { Choice(it.name, it.chosen) { state.pick(it) } }
     return when (panel) {
         Panel.SPEED -> speeds.map { speed -> Choice(if (speed == 1f) stringResource(R.string.player_normal) else stringResource(R.string.player_times, speed.toString().removeSuffix(".0")), speed == state.speed) { player.setPlaybackSpeed(speed) } }
         Panel.AUDIO -> of(C.TRACK_TYPE_AUDIO)
         Panel.SUBTITLES -> of(C.TRACK_TYPE_TEXT).let { found ->
-            if (found.isEmpty()) return found
-            listOf(Choice(stringResource(R.string.player_off), found.none { it.chosen }) {
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-            }) + found
+            if (found.isEmpty()) found else listOf(Choice(stringResource(R.string.player_off), found.none { it.chosen }, state::pickNoSubtitles)) + found
         }
+        // Only where it makes a difference.
+        Panel.PICTURE -> {
+            val screen = if (state.screen.height > 0) state.screen.width.toFloat() / state.screen.height else 0f
+            if (state.picture == 0f || screen == 0f || abs(state.picture / screen - 1) < 0.03f) emptyList()
+            else listOf(false, true).map { fill -> Choice(stringResource(if (fill) R.string.player_fill else R.string.player_fit), state.fill == fill) { state.fill = fill } }
+        }
+        Panel.STYLE -> emptyList()
         Panel.QUALITY -> {
             val fixed = player.trackSelectionParameters.overrides.keys.any { it.type == C.TRACK_TYPE_VIDEO }
             // Of several with the same height, the best one.

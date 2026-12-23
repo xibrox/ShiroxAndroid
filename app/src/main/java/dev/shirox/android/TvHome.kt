@@ -193,7 +193,7 @@ fun TvDetail(screen: Screen.Detail, state: Load<Media>, open: (Screen) -> Unit) 
 
 /** A few lines, and all of it in a panel when chosen. */
 @Composable
-private fun TvSynopsis(title: String, text: String) {
+internal fun TvSynopsis(title: String, text: String) {
     var reading by remember { mutableStateOf(false) }
     var longer by remember { mutableStateOf(false) }
     val short = @Composable {

@@ -1,6 +1,8 @@
 package dev.shirox.android
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 @Composable
@@ -39,6 +42,7 @@ fun SearchScreen(open: (Screen) -> Unit) {
         KindChips(manga) { manga = it }
         // AniList finds anime; manga is searched on the modules it's read from.
         if (manga) {
+            Spacer(Modifier.height(10.dp))
             ModuleSearch(manga = true, "", open) { module, item -> open(Screen.Manga(module.id, item)) }
             return@Column
         }
