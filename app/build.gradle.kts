@@ -35,6 +35,18 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
+    // Shirox's own key when it's there (~/.gradle/gradle.properties, or the workflow's secrets), for debug
+    // builds too so either installs over the other. Anyone else's builds keep Android's debug key.
+    signingConfigs.getByName("debug") {
+        val keystore = providers.gradleProperty("shiroxKeystore").orNull
+        if (!keystore.isNullOrEmpty()) {
+            storeFile = file(keystore)
+            storePassword = providers.gradleProperty("shiroxKeystorePassword").get()
+            keyAlias = "shirox"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
             // R8 would strip the JNA classes the generated bindings load by reflection.

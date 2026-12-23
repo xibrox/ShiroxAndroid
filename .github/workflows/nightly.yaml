@@ -1,0 +1,78 @@
+# Builds the APK on every push to main and puts it in the "latest" release, like the Apple app's nightly.
+# A change in shirox-core alone doesn't start it: run it by hand from the Actions tab.
+name: Build and upload nightly
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# A newer push replaces one that is still waiting; the one that's building finishes.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: latest
+
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: ShiroxAndroid
+
+      # The build looks for the core in the folder next to the app.
+      - name: Checkout the core
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: xibrox/shirox-core
+          path: shirox-core
+
+      - name: Install the NDK and Rust targets
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006" "platforms;android-35" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          cargo install cargo-ndk --locked
+
+      # Without the key the app is still built and tested, but not published: an APK signed with
+      # another key couldn't update the ones people have.
+      - name: Get the signing key
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::KEYSTORE_BASE64 isn't set, so this build isn't published."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/shirox.jks"
+          echo "ORG_GRADLE_PROJECT_shiroxKeystore=$RUNNER_TEMP/shirox.jks" >> "$GITHUB_ENV"
+
+      - name: Test and build
+        working-directory: ShiroxAndroid
+        env:
+          ORG_GRADLE_PROJECT_shiroxKeystorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk Shirox.apk
+
+      # The tag follows main, so the release's source is the commit its APK came from.
+      - name: Upload the APK to the release
+        if: env.ORG_GRADLE_PROJECT_shiroxKeystore != ''
+        working-directory: ShiroxAndroid
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git tag -f "$RELEASE_TAG"
+          git push -f origin "refs/tags/$RELEASE_TAG"
+          gh release view "$RELEASE_TAG" > /dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --verify-tag --title "Shirox for Android" --notes "" --latest
+          gh release upload "$RELEASE_TAG" Shirox.apk --clobber

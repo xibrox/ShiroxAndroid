@@ -4,6 +4,12 @@ One APK for phones, tablets and Android TV, in Kotlin and Jetpack Compose, on to
 Rust core, [shirox-core](https://github.com/xibrox/shirox-core) (the same core the Apple app can adopt
 through UniFFI).
 
+## Download
+
+[Shirox.apk](https://github.com/xibrox/ShiroxAndroid/releases/download/latest/Shirox.apk), for phones, tablets
+and TVs with Android 7 or newer. It's built from the newest code on every push to `main`. Android asks to
+allow installing from the app you open it with; a newer APK installs over the old one and keeps everything.
+
 ## What works
 
 - Home rows (Trending, This Season, Last Season, Popular, Top Rated), Search and anime detail
@@ -72,6 +78,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 `scripts/build-core.sh` runs before every build: it compiles the core with `cargo ndk` and
 generates the Kotlin bindings into `app/build/rust/`. The core's own tests: `cd ../shirox-core && cargo test`.
+
+Releases are signed with Shirox's own key: `shiroxKeystore` and `shiroxKeystorePassword` in
+`~/.gradle/gradle.properties`, or the `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` secrets on GitHub. Without them
+a build is signed with Android's debug key and can't install over the released app.
 
 ## License
 
