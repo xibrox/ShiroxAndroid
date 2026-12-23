@@ -154,6 +154,10 @@ object Account {
             return
         }
         val what = "${progress.mediaTitle} episode ${progress.episodeNumber}"
+        if (progress.isExtra) {
+            Log.d("Shirox", "AniList: an extra after $what, not sent")
+            return
+        }
         Log.d("Shirox", "AniList: sending $what")
         Core.background.launch {
             send(what, id, R.string.anilist_saved) {

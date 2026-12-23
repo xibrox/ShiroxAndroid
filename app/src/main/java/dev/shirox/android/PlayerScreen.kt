@@ -147,7 +147,7 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
 
     val state = remember { PlayerState(context, player, subtitles, progress.showKey).also { player.addListener(it.listener) } }
     LaunchedEffect(Unit) {
-        val show = progress.anilistId ?: return@LaunchedEffect
+        val show = progress.anilistId?.takeIf { !progress.isExtra } ?: return@LaunchedEffect
         state.segments = Core.cached("skips:$show:${progress.episodeNumber}") { skipSegments(show, progress.episodeNumber) }
     }
     // Read here, so the subtitles change with the settings while the panel is open.

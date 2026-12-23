@@ -243,7 +243,7 @@ fun ShiroxApp() {
                         val i = stack.lastIndex
                         (stack[i] as? Screen.Episodes)?.let {
                             saved.removeState(top().key)
-                            stack[i] = it.copy(resume = screen.progress.copy(episodeNumber = screen.progress.episodeNumber + 1, episodeHref = null))
+                            stack[i] = it.copy(resume = screen.progress.copy(episodeNumber = screen.progress.episodeNumber + 1, isExtra = false, episodeHref = null))
                         }
                         if (stack[i] == Screen.Downloads) Downloads.ready(screen.progress.showKey, screen.progress.episodeNumber + 1)?.let { stack.add(Downloads.screen(it)) }
                     }

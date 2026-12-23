@@ -4,7 +4,6 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.layout.size
 import java.io.Closeable
-import java.io.IOException
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -28,7 +27,8 @@ class LinkDrop(private val page: (message: String?) -> String, private val accep
             while (!server.isClosed) {
                 try {
                     server.accept().use(::serve)
-                } catch (e: IOException) {
+                } catch (e: Exception) {
+                    // Anything a stranger sends, such as a broken "%zz", must not end the app.
                     if (!server.isClosed) Log.w("LinkDrop", "Request failed", e)
                 }
             }

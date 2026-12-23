@@ -81,7 +81,7 @@ sealed interface Saved {
             .put("url", stream.url).put("headers", JSONObject(stream.headers as Map<*, *>)).put("subtitleHeaders", JSONObject(stream.subtitleHeaders as Map<*, *>))
             .put("subtitle", stream.subtitle).put("subtitles", JSONArray(stream.subtitles.map { JSONObject().put("url", it.url).put("title", it.title) }))
             .put("showKey", progress.showKey).put("title", progress.mediaTitle).put("image", progress.imageUrl).put("anilistId", progress.anilistId)
-            .put("moduleId", progress.moduleId).put("detailHref", progress.detailHref).put("number", progress.episodeNumber).put("href", progress.episodeHref)
+            .put("moduleId", progress.moduleId).put("detailHref", progress.detailHref).put("number", progress.episodeNumber).put("extra", progress.isExtra).put("href", progress.episodeHref)
             .put("streamTitle", progress.streamTitle).put("totalEpisodes", progress.totalEpisodes).put("airing", progress.isAiring)
         is Chapter -> JSONObject().put("chapter", true)
             .put("moduleId", moduleId).put("title", manga.title).put("image", manga.image).put("manga", manga.href)
@@ -107,7 +107,7 @@ sealed interface Saved {
                 ),
                 WatchProgress(
                     showKey = getString("showKey"), mediaTitle = getString("title"), imageUrl = text("image"), anilistId = if (isNull("anilistId")) null else getLong("anilistId"),
-                    moduleId = text("moduleId"), detailHref = text("detailHref"), episodeNumber = getInt("number"), episodeHref = text("href"),
+                    moduleId = text("moduleId"), detailHref = text("detailHref"), episodeNumber = getInt("number"), isExtra = optBoolean("extra"), episodeHref = text("href"),
                     streamTitle = text("streamTitle"), watchedSeconds = 0.0, totalSeconds = 0.0,
                     totalEpisodes = if (isNull("totalEpisodes")) null else getInt("totalEpisodes"), isAiring = if (isNull("airing")) null else getBoolean("airing"), updatedAt = 0,
                 ),
@@ -253,7 +253,7 @@ object Downloads {
 
     /** An episode that can be played now, whichever module it is from. */
     fun ready(showKey: String, number: Int): Entry? =
-        entries.values.firstOrNull { e -> e.done && (e.item as? Saved.Episode)?.progress?.let { it.showKey == showKey && it.episodeNumber == number } == true }
+        entries.values.firstOrNull { e -> e.done && (e.item as? Saved.Episode)?.progress?.let { it.showKey == showKey && it.episodeNumber == number && !it.isExtra } == true }
 
     /** A manga's chapters that can be read now, for when its module can't be reached. */
     fun chapters(moduleId: String, mangaHref: String): List<MangaChapter> =

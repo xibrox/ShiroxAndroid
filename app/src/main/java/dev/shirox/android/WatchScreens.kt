@@ -119,6 +119,22 @@ fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: 
     }
 }
 
+/** 12.5 is an extra after 12, not episode 12. */
+fun EpisodeLink.isExtra() = number % 1.0 != 0.0
+
+/** Where [progress] is in the list: that very episode, else the one with its number. */
+fun List<EpisodeLink>.indexOf(progress: WatchProgress): Int =
+    indexOfFirst { it.href == progress.episodeHref }.takeIf { it >= 0 } ?: indexOfFirst { it.number == progress.episodeNumber.toDouble() }
+
+/**
+ * The hrefs of the episodes watched: in this list, or by number in another module's. A number says
+ * nothing when the list has it twice, as one with several seasons does.
+ */
+fun watchedEpisodes(list: List<EpisodeLink>, links: Set<String>, byNumber: (Int) -> Boolean): Set<String> {
+    val times = list.groupingBy { it.number }.eachCount()
+    return list.filter { it.href in links || !it.isExtra() && times[it.number] == 1 && byNumber(it.number.toInt()) }.map { it.href }.toSet()
+}
+
 /** A show's episodes on one module; choosing one finds its streams and plays. */
 @Composable
 fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: WatchProgress?, open: (Screen) -> Unit) {
@@ -126,7 +142,8 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     val module = remember { Modules.list().firstOrNull { it.id == moduleId } } ?: return
     val showKey = remember { libraryShowKey(show.anilistId, moduleId, href) }
     val episodes by load("episodes:$moduleId:$href") {
-        Modules.ask(module) { it.episodes(href) }
+        // The grid tells episodes apart by href, and crashes on one listed twice.
+        Modules.ask(module) { it.episodes(href) }.distinctBy { it.href }
     }
     val scope = rememberCoroutineScope()
     // The episode whose stream is being looked for.
@@ -174,7 +191,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         val saved = Core.library.progress(showKey, number)?.takeIf { it.episodeHref == episode.href }
         val progress = WatchProgress(
             showKey = showKey, mediaTitle = title, imageUrl = show.image, anilistId = show.anilistId,
-            moduleId = moduleId, detailHref = href, episodeNumber = number, episodeHref = episode.href,
+            moduleId = moduleId, detailHref = href, episodeNumber = number, isExtra = episode.isExtra(), episodeHref = episode.href,
             streamTitle = null, watchedSeconds = saved?.watchedSeconds ?: 0.0, totalSeconds = saved?.totalSeconds ?: 0.0,
             totalEpisodes = show.totalEpisodes, isAiring = show.airing, updatedAt = 0,
         )
@@ -199,7 +216,9 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     var starting by remember { mutableStateOf(!resumed) }
     LaunchedEffect(episodes) {
         // One that was downloaded needs neither the list nor a network.
-        val kept = resume?.takeIf { !resumed }?.let { Downloads.ready(showKey, it.episodeNumber) }
+        val kept = resume?.takeIf { !resumed }?.let { r ->
+            r.episodeHref?.let { Downloads.episode(moduleId, it) }?.takeIf { it.done } ?: if (r.isExtra) null else Downloads.ready(showKey, r.episodeNumber)
+        }
         if (kept != null) {
             resumed = true
             open(Downloads.screen(kept))
@@ -208,7 +227,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         val list = (episodes as? Load.Ready)?.value ?: return@LaunchedEffect
         if (resumed) return@LaunchedEffect
         resumed = true
-        list.firstOrNull { it.number.toInt() == resume?.episodeNumber }?.let { play(it, resume?.streamTitle) }
+        resume?.let { list.getOrNull(list.indexOf(it)) }?.let { play(it, resume?.streamTitle) }
         // Over with the search, whether it found the stream, several, or none.
         search?.join()
         starting = false
@@ -225,13 +244,14 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
 
     // Where to go on: the episode under way, or the first of them.
     fun current(list: List<EpisodeLink>): Int {
-        val number = resume?.episodeNumber ?: Core.library.continueWatching().firstOrNull { it.showKey == showKey }?.episodeNumber
-        return list.indexOfFirst { it.number.toInt() == number }.coerceAtLeast(0)
+        val at = resume ?: Core.library.continueWatching().firstOrNull { it.showKey == showKey } ?: return 0
+        return list.indexOf(at).coerceAtLeast(0)
     }
 
     val tv = isTv()
     val grid = @Composable { list: List<EpisodeLink> ->
         val at = remember(list) { current(list) }
+        val seen = remember(list) { watchedEpisodes(list, Core.library.watchedLinks(showKey).toSet()) { Core.library.isWatched(showKey, it) } }
         val edges = LocalEdges.current
         LazyVerticalGrid(
             // Names need more room than numbers.
@@ -243,7 +263,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         ) {
             itemsIndexed(list, key = { _, episode -> episode.href }) { i, episode ->
                 val number = episode.number.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
-                val watched = Core.library.isWatched(showKey, episode.number.toInt())
+                val watched = episode.href in seen
                 val saved = Core.library.progress(showKey, episode.number.toInt())?.takeIf { it.episodeHref == episode.href && it.totalSeconds > 0 }
                 val name = stringResource(R.string.episodes_number, number)
                 val title = episode.name()
