@@ -1,7 +1,8 @@
 # Shirox for Android and Android TV
 
 One APK for phones, tablets and Android TV, in Kotlin and Jetpack Compose, on top of the shared
-Rust core in `../shirox-core` (the same core the Apple app can adopt through UniFFI).
+Rust core, [shirox-core](https://github.com/xibrox/shirox-core) (the same core the Apple app can adopt
+through UniFFI).
 
 ## What works
 
@@ -52,6 +53,13 @@ Not yet: scores and removing list entries, MyAnimeList and Simkl, downloading a 
 
 ## Building
 
+The core is built from the folder next to this one, so clone both side by side:
+
+```sh
+git clone https://github.com/xibrox/shirox-core.git
+git clone https://github.com/xibrox/ShiroxAndroid.git
+```
+
 Needs the Android SDK with NDK 27.1.12297006, JDK 17, and Rust with the Android targets:
 
 ```sh
@@ -64,3 +72,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 `scripts/build-core.sh` runs before every build: it compiles the core with `cargo ndk` and
 generates the Kotlin bindings into `app/build/rust/`. The core's own tests: `cd ../shirox-core && cargo test`.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE)
