@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -135,8 +136,13 @@ fun SettingsScreen(open: (Screen) -> Unit) {
         TopBar(stringResource(R.string.settings_title), back = false)
         Column(Modifier.widthIn(max = 800.dp).edges(), Arrangement.spacedBy(12.dp)) {
             Tile(
-                stringResource(R.string.modules_title), { open(Screen.ModuleList) }, Modifier.remembersFocus("modules", first = true),
+                stringResource(R.string.modules_title), { open(Screen.ModuleList()) }, Modifier.remembersFocus("modules", first = true),
                 trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = faint()) },
+            )
+            Tile(
+                stringResource(R.string.modules_paste), { open(Screen.ModuleList(paste = true)) }, Modifier.remembersFocus("paste"),
+                note = stringResource(if (isTv()) R.string.modules_paste_note_tv else R.string.modules_paste_note),
+                trailing = { Icon(Icons.Filled.Add, null, tint = faint()) },
             )
 
             Heading(R.string.settings_playback)

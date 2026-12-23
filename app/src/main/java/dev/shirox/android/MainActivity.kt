@@ -103,7 +103,8 @@ sealed interface Screen {
     data class Reader(val moduleId: String, val manga: SearchItem, val chapterHref: String) : Screen
     data class LinkManga(val moduleId: String, val manga: SearchItem) : Screen
     data class FindManga(val media: Media) : Screen
-    data object ModuleList : Screen
+    /** With [paste], a copied link is put in at once. */
+    data class ModuleList(val paste: Boolean = false) : Screen
     data object Settings : Screen
     data object AniListLogin : Screen
     data class SiteCheckPage(val url: String) : Screen
@@ -251,7 +252,7 @@ fun ShiroxApp() {
                     is Screen.FindManga -> FindMangaScreen(screen.media, open) { if (entry == top()) replace(it) }
                     is Screen.Reader -> ReaderScreen(screen) { chapter -> replace(screen.copy(chapterHref = chapter.href)) }
                     Screen.Downloads -> DownloadsScreen(open)
-                    Screen.ModuleList -> ModulesScreen()
+                    is Screen.ModuleList -> ModulesScreen(screen.paste)
                     Screen.Settings -> SettingsScreen(open)
                     Screen.AniListLogin -> AniListLoginScreen { leave() }
                     is Screen.SiteCheckPage -> SiteCheckScreen(screen.url) { leave() }

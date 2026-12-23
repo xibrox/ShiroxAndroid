@@ -80,7 +80,7 @@ fun WatchScreen(show: ShowInfo, open: (Screen) -> Unit) {
 fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: (InstalledModule, SearchItem) -> Unit) {
     val modules = remember { Modules.list().filter { it.isManga == manga } }
     if (modules.isEmpty()) {
-        EmptyView(Icons.Filled.Add, stringResource(if (manga) R.string.manga_no_modules else R.string.watch_no_modules), stringResource(R.string.modules_title)) { open(Screen.ModuleList) }
+        EmptyView(Icons.Filled.Add, stringResource(if (manga) R.string.manga_no_modules else R.string.watch_no_modules), stringResource(R.string.modules_title)) { open(Screen.ModuleList()) }
         return
     }
     var moduleId by rememberSaveable { mutableStateOf(modules.first().id) }

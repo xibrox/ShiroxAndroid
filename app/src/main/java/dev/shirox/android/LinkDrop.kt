@@ -13,11 +13,13 @@ import java.net.URLDecoder
 import kotlin.concurrent.thread
 
 /**
- * A one-page web server on the local network, open while the AniList sign-in is. AniList confirms
- * a login from a new device by email, and its link only works in the browser that logged in: the
- * TV's. A phone on the same Wi-Fi opens [address], pastes the link, and the TV opens it.
+ * A one-page web server on the local network, for links that are hard to type with a remote: a phone
+ * on the same Wi-Fi opens [address] and pastes one. AniList's sign-in needs it because the link it
+ * emails only works in the browser that logged in, the TV's; Modules takes a module's link.
+ * Anyone on the network can send, so [accepts] decides what gets through, and nothing is installed
+ * without a press on the TV.
  */
-class LinkDrop(private val page: (message: String?) -> String, private val onLink: (String) -> Unit) : Closeable {
+class LinkDrop(private val page: (message: String?) -> String, private val accepts: (String) -> Boolean, private val onLink: (String) -> Unit) : Closeable {
     private val server = ServerSocket(0)
     val address: String? = localAddress()?.let { "http://$it:${server.localPort}" }
 
@@ -55,11 +57,11 @@ class LinkDrop(private val page: (message: String?) -> String, private val onLin
             }
             val link = String(body, 0, read).split('&').firstOrNull { it.startsWith("link=") }
                 ?.let { URLDecoder.decode(it.removePrefix("link="), "UTF-8").trim() }
-            message = if (link != null && isAniListLink(link)) {
+            message = if (link != null && accepts(link)) {
                 onLink(link)
                 SENT
             } else {
-                NOT_ANILIST
+                REFUSED
             }
         }
         val html = page(message).toByteArray(Charsets.UTF_8)
@@ -75,7 +77,7 @@ class LinkDrop(private val page: (message: String?) -> String, private val onLin
 
     companion object {
         const val SENT = "sent"
-        const val NOT_ANILIST = "not_anilist"
+        const val REFUSED = "refused"
         private const val MAX_BODY = 16 * 1024
 
         /** Only AniList's own https pages reach the sign-in page. */

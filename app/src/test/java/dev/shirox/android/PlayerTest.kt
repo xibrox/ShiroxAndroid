@@ -34,4 +34,10 @@ class PlayerTest {
         assertEquals(MimeTypes.TEXT_VTT, subtitleMime("WEBVTT\n\n".toByteArray()))
         assertEquals(MimeTypes.APPLICATION_SUBRIP, subtitleMime("1\n00:00:01,000 --> 00:00:02,000\nHi".toByteArray()))
     }
+
+    @Test
+    fun takesOnlyLinksForModules() {
+        assertEquals(true, isWebLink("https://example.com/animex.json"))
+        for (other in listOf("", "https://", "javascript:alert(1)", "see https://a.example", "https://a.example two")) assertEquals(other, false, isWebLink(other))
+    }
 }

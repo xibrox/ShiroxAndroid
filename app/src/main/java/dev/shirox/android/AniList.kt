@@ -276,16 +276,16 @@ private const val FOCUSED_POINT = """(function (e) {
 })(document.activeElement)"""
 
 /** The page a phone sees at the TV's link drop address. */
-private fun linkDropPage(context: Context, message: String?): String {
+fun linkDropPage(context: Context, message: String?, note: Int, refused: Int): String {
     fun text(id: Int) = android.text.Html.escapeHtml(context.getString(id))
     val result = when (message) {
         LinkDrop.SENT -> text(R.string.link_drop_sent)
-        LinkDrop.NOT_ANILIST -> text(R.string.link_drop_not_anilist)
+        LinkDrop.REFUSED -> text(refused)
         else -> ""
     }
     return """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shirox</title></head><body style="font-family:sans-serif;max-width:32em;margin:2em auto;padding:0 1em;background:#111;color:#eee">
-<h2>${text(R.string.link_drop_title)}</h2><p>${text(R.string.link_drop_note)}</p>
+<h2>${text(R.string.link_drop_title)}</h2><p>${text(note)}</p>
 <form method="post"><textarea name="link" rows="5" style="width:100%;font-size:16px"></textarea>
 <p><button style="font-size:18px;padding:.5em 1.5em">${text(R.string.link_drop_send)}</button></p></form>
 <p><b>$result</b></p></body></html>"""
@@ -303,7 +303,7 @@ fun AniListLoginScreen(done: () -> Unit) {
     var web by remember { mutableStateOf<WebView?>(null) }
     val context = LocalContext.current
     val drop = remember {
-        LinkDrop(page = { message -> linkDropPage(context, message) }) { link ->
+        LinkDrop({ linkDropPage(context, it, R.string.link_drop_note, R.string.link_drop_not_anilist) }, LinkDrop::isAniListLink) { link ->
             Handler(Looper.getMainLooper()).post { web?.loadUrl(link) }
         }
     }

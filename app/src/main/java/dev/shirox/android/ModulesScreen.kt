@@ -1,5 +1,8 @@
 package dev.shirox.android
 
+import android.content.ClipboardManager
+import android.content.Context
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,27 +26,35 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ModulesScreen() {
+fun ModulesScreen(paste: Boolean = false) {
     var modules by remember { mutableStateOf(Modules.list()) }
     var removing by remember { mutableStateOf<InstalledModule?>(null) }
     var url by remember { mutableStateOf("") }
@@ -53,7 +64,48 @@ fun ModulesScreen() {
     var updating by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<Modules.UpdateResult?>(null) }
 
-    Column(Modifier.systemBarsPadding().padding(top = if (isTv()) 24.dp else 0.dp).edges()) {
+    val context = LocalContext.current
+    val tv = isTv()
+    val add = remember { FocusRequester() }
+    // What came of pasting, said under the field.
+    var pasted by remember { mutableStateOf<String?>(null) }
+    var drop by remember { mutableStateOf<LinkDrop?>(null) }
+    DisposableEffect(Unit) { onDispose { drop?.close() } }
+
+    fun got(link: String) {
+        url = link
+        failure = null
+        pasted = context.getString(R.string.modules_paste_got)
+        scope.launch {
+            // Add can be pressed only once there is a link.
+            withFrameNanos {}
+            withFrameNanos {}
+            if (tv) runCatching { add.requestFocus() }
+        }
+    }
+
+    fun paste() {
+        // Little gets copied on a TV itself, so a phone can send one, or another than what is copied there.
+        if (tv && drop == null) {
+            try {
+                drop = LinkDrop({ linkDropPage(context, it, R.string.modules_drop_note, R.string.modules_drop_refused) }, ::isWebLink) { scope.launch { got(it) } }
+            } catch (e: IOException) {
+                Log.w("Shirox", "No link drop", e)
+            }
+        }
+        val copied = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+        if (isWebLink(copied)) got(copied)
+        else pasted = context.getString(R.string.modules_paste_empty).takeIf { drop?.address == null }
+    }
+    var asked by rememberSaveable { mutableStateOf(paste) }
+    LaunchedEffect(Unit) {
+        if (!asked) return@LaunchedEffect
+        asked = false
+        paste()
+    }
+
+    Column(Modifier.systemBarsPadding().padding(top = if (tv) 24.dp else 0.dp).edges()) {
         removing?.let { m ->
             RemoveDialog(stringResource(R.string.modules_remove_ask, m.manifest.sourceName), stringResource(R.string.modules_remove_ask_note), { removing = null }) {
                 Modules.remove(m.id)
@@ -96,17 +148,22 @@ fun ModulesScreen() {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = typing,
             ) }
+            OutlinedButton(::paste, Modifier.padding(start = 12.dp)) { Text(stringResource(R.string.modules_paste_short)) }
             Button(
-                enabled = url.isNotBlank() && !adding,
-                modifier = Modifier.padding(start = 12.dp),
-                onClick = {
+                // Not disabled while adding: a remote would lose its place.
+                enabled = url.isNotBlank(),
+                modifier = Modifier.padding(start = 12.dp).focusRequester(add),
+                onClick = add@{
+                    if (adding) return@add
                     adding = true
                     failure = null
+                    pasted = null
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) { Modules.install(url.trim()) }
                             modules = Modules.list()
                             url = ""
+                            pasted = context.getString(R.string.modules_paste_added)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -120,7 +177,9 @@ fun ModulesScreen() {
                 if (adding) CircularProgressIndicator(Modifier.size(18.dp)) else Text(stringResource(R.string.modules_add))
             }
         }
-        failure?.let { Text(errorMessage(it), color = MaterialTheme.colorScheme.error) }
+        drop?.address?.let { Text(stringResource(R.string.modules_paste_phone, it), Modifier.padding(bottom = 12.dp)) }
+        pasted?.let { Text(it, Modifier.padding(bottom = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
+        failure?.let { Text(errorMessage(it), Modifier.padding(bottom = 12.dp), MaterialTheme.colorScheme.error) }
         if (modules.isEmpty()) {
             Text(stringResource(R.string.modules_empty), modifier = Modifier.padding(top = 16.dp))
         }
@@ -146,3 +205,5 @@ fun ModulesScreen() {
         }
     }
 }
+
+internal fun isWebLink(text: String) = text.length < 2000 && text.none { it.isWhitespace() } && Regex("https?://[^/]+.*", RegexOption.IGNORE_CASE).matches(text)

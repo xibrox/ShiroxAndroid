@@ -35,6 +35,16 @@
     <string name="detail_all_episodes">All Episodes</string>
     <string name="modules_title">Modules</string>
     <string name="modules_add">Add</string>
+    <string name="modules_paste">Paste Module Link</string>
+    <string name="modules_paste_short">Paste</string>
+    <string name="modules_paste_note">Adds a module from the link you copied.</string>
+    <string name="modules_paste_note_tv">From the link you copied, or sent from your phone.</string>
+    <string name="modules_paste_empty">No link is copied. Copy the module\'s JSON link, then paste again.</string>
+    <string name="modules_paste_phone">On a phone on this Wi-Fi, open %1$s and paste the module\'s link there.</string>
+    <string name="modules_paste_got">Got the link. Press Add to install the module.</string>
+    <string name="modules_paste_added">The module is added.</string>
+    <string name="modules_drop_note">Paste the module\'s JSON link. It appears on the TV, where you add it.</string>
+    <string name="modules_drop_refused">That isn\'t a link.</string>
     <string name="modules_remove">Remove</string>
     <string name="modules_url_placeholder">Module JSON link</string>
     <string name="modules_empty">No modules yet. Add one with its JSON link.</string>
