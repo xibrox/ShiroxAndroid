@@ -7,38 +7,33 @@ import android.text.format.Formatter
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
@@ -74,25 +69,27 @@ fun DownloadsScreen(open: (Screen) -> Unit) {
     }
 
     Column(Modifier.systemBarsPadding()) {
-        Text(stringResource(R.string.downloads_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 16.dp, top = 16.dp))
+        TopBar(stringResource(R.string.downloads_title), back = false)
         if (all.isEmpty()) {
-            Box(Modifier.fillMaxSize(), Alignment.Center) { Text(stringResource(R.string.downloads_empty)) }
+            EmptyView(ImageVector.vectorResource(R.drawable.ic_download), stringResource(R.string.downloads_empty))
             return@Column
         }
         Text(
             stringResource(R.string.downloads_space, Formatter.formatShortFileSize(context, all.sumOf { it.bytes })),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.edges(),
         )
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val edges = LocalEdges.current
+        LazyColumn(contentPadding = PaddingValues(edges.start, 16.dp, edges.end, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((title, entries) in all.groupBy { it.item.title }) {
-                item(key = "title:$title") { Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                item(key = "title:$title") { Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp).animateItem()) }
                 items(entries, key = { it.id }) { entry ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { choose(entry) }, modifier = Modifier.weight(1f).focusRing()) {
-                            Text(entry.item.name(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(entry.status(), maxLines = 1)
-                        }
-                        IconButton(onClick = { removing = entry }, modifier = Modifier.focusRing()) { Icon(Icons.Filled.Delete, stringResource(R.string.modules_remove)) }
+                    Row(Modifier.animateItem(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Tile(
+                            entry.item.name(), { choose(entry) }, Modifier.weight(1f).remembersFocus(entry.id, first = entry == all.first()),
+                            progress = (entry.percent / 100).takeIf { !entry.done && !entry.failed() },
+                            trailing = { Text(entry.status(), style = MaterialTheme.typography.labelMedium, color = if (entry.failed()) MaterialTheme.colorScheme.error else faint(), maxLines = 1) },
+                        )
+                        IconButton(onClick = { removing = entry }, modifier = Modifier) { Icon(Icons.Filled.Delete, stringResource(R.string.modules_remove)) }
                     }
                 }
             }
@@ -129,7 +126,7 @@ fun DownloadChip(on: Boolean, modifier: Modifier = Modifier, change: (Boolean) -
         change(!on)
     }
     FilterChip(
-        on, { press() }, { Text(stringResource(R.string.downloads_choose)) }, modifier.focusRing(RoundedCornerShape(8.dp)),
+        on, { press() }, { Text(stringResource(R.string.downloads_choose)) }, modifier,
         leadingIcon = { Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp)) },
     )
 }
@@ -140,7 +137,7 @@ fun DownloadChip(on: Boolean, modifier: Modifier = Modifier, change: (Boolean) -
 fun DownloadMark(entry: Downloads.Entry?) {
     when {
         entry == null -> {}
-        entry.done -> Icon(painterResource(R.drawable.ic_download), stringResource(R.string.downloads_done), Modifier.padding(end = 4.dp).size(16.dp))
-        else -> Text(entry.status(), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(end = 6.dp), maxLines = 1)
+        entry.done -> Icon(painterResource(R.drawable.ic_download), stringResource(R.string.downloads_done), Modifier.size(16.dp))
+        else -> Text(entry.status(), style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }

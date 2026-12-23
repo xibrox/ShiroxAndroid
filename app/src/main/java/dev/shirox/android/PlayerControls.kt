@@ -1,0 +1,466 @@
+package dev.shirox.android
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.DefaultTrackNameProvider
+import kotlinx.coroutines.delay
+
+private const val SKIP = 10_000L
+private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+/** What the controls show of [player], and where scrubbing is heading. */
+class PlayerState(val player: ExoPlayer) {
+    var playing by mutableStateOf(player.playWhenReady)
+    var waiting by mutableStateOf(true)
+    var ended by mutableStateOf(false)
+    var error by mutableStateOf<PlaybackException?>(null)
+    var tracks by mutableStateOf(Tracks.EMPTY)
+    var speed by mutableFloatStateOf(1f)
+    var position by mutableLongStateOf(player.currentPosition)
+    var buffered by mutableLongStateOf(0)
+    var duration by mutableLongStateOf(0)
+    /** Set while scrubbing: the picture follows once it stops, not for every press on the way. */
+    var target by mutableStateOf<Long?>(null)
+
+    val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+            waiting = player.playbackState == Player.STATE_BUFFERING
+            ended = player.playbackState == Player.STATE_ENDED
+            error = player.playerError
+            tracks = player.currentTracks
+            speed = player.playbackParameters.speed
+            tick()
+        }
+    }
+
+    fun tick() {
+        position = player.currentPosition
+        buffered = player.bufferedPosition
+        duration = player.duration.takeIf { it != C.TIME_UNSET } ?: 0
+    }
+
+    fun toggle() {
+        when {
+            ended -> player.seekTo(0)
+            player.playWhenReady -> player.pause()
+            else -> player.play()
+        }
+    }
+
+    fun skip(by: Long) {
+        if (duration > 0) target = ((target ?: position) + by).coerceIn(0, duration)
+    }
+
+    fun land(at: Long) {
+        player.seekTo(at)
+        position = at
+        target = null
+    }
+}
+
+private enum class Panel(val label: Int) { SUBTITLES(R.string.player_subtitles), AUDIO(R.string.player_audio), QUALITY(R.string.player_quality), SPEED(R.string.player_speed) }
+
+private class Choice(val label: String, val chosen: Boolean, val choose: () -> Unit)
+
+/** Everything over the picture. A remote works it with its arrows, OK and Back; a finger by tapping and dragging. */
+@Composable
+fun PlayerControls(state: PlayerState, title: String, episode: String, next: (() -> Unit)?) {
+    val tv = isTv()
+    val context = LocalContext.current
+    var shown by remember { mutableStateOf(true) }
+    // The time bar alone, for skipping without opening the rest.
+    var peek by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    var dragging by remember { mutableStateOf(false) }
+    // Goes up with every press, which starts the wait before hiding again.
+    var touched by remember { mutableIntStateOf(0) }
+    val screen = remember { FocusRequester() }
+    val main = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            state.tick()
+            delay(500)
+        }
+    }
+    LaunchedEffect(shown, touched, state.playing, state.waiting, panel, dragging) {
+        if (!shown || !state.playing || state.waiting || panel != null || dragging || screenReader(context)) return@LaunchedEffect
+        delay(5000)
+        shown = false
+    }
+    LaunchedEffect(state.target, dragging) {
+        val target = state.target ?: return@LaunchedEffect
+        peek = true
+        if (dragging) return@LaunchedEffect
+        delay(450)
+        state.land(target)
+    }
+    LaunchedEffect(peek, state.target) {
+        if (!peek || state.target != null) return@LaunchedEffect
+        delay(1500)
+        peek = false
+    }
+    LaunchedEffect(state.ended, state.error) { if (state.ended || state.error != null) shown = true }
+    LaunchedEffect(shown, state.error != null) {
+        if (!tv) return@LaunchedEffect
+        withFrameNanos {}
+        // The error's own button takes it.
+        if (state.error == null) runCatching { (if (shown) main else screen).requestFocus() }
+    }
+    BackHandler(enabled = tv && shown && state.playing && state.error == null) { shown = false }
+
+    /** [held] is how many times a held key has repeated: the longer, the bigger the steps. */
+    fun skip(forward: Boolean, held: Int = 0) {
+        val step = SKIP * when {
+            held < 8 -> 1
+            held < 24 -> 3
+            else -> 6
+        }
+        state.skip(if (forward) step else -step)
+        touched++
+    }
+
+    fun key(event: KeyEvent): Boolean {
+        val native = event.nativeKeyEvent
+        val down = event.type == KeyEventType.KeyDown
+        if (down) touched++
+        when (event.key) {
+            Key.MediaPlayPause, Key.Spacebar -> if (down && native.repeatCount == 0) state.toggle()
+            Key.MediaPlay -> if (down) state.player.play()
+            Key.MediaPause, Key.MediaStop -> if (down) state.player.pause()
+            Key.MediaFastForward, Key.MediaSkipForward -> if (down) skip(true, native.repeatCount)
+            Key.MediaRewind, Key.MediaSkipBackward -> if (down) skip(false, native.repeatCount)
+            Key.MediaNext -> if (down) next?.invoke()
+            else -> {
+                if (shown || state.error != null) return false
+                when (event.key) {
+                    Key.DirectionRight -> if (down) skip(true, native.repeatCount)
+                    Key.DirectionLeft -> if (down) skip(false, native.repeatCount)
+                    Key.DirectionUp, Key.DirectionDown -> if (down) shown = true
+                    // Acts as the key comes up, or the button that appears would be pressed by it too.
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (!down) {
+                        state.toggle()
+                        shown = true
+                    }
+                    else -> return false
+                }
+            }
+        }
+        return true
+    }
+
+    // Back leaves a control for what is around it first, so that can't have the focus as well.
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent(::key).focusRequester(screen).focusable(!shown)) {
+        // How a double tap skipped, for a moment.
+        var flash by remember { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(flash, state.target) {
+            delay(700)
+            flash = null
+        }
+        if (!tv) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        when {
+                            it.x < size.width / 3f -> { flash = false; skip(false) }
+                            it.x > size.width * 2 / 3f -> { flash = true; skip(true) }
+                            else -> state.toggle()
+                        }
+                    },
+                    onTap = { shown = !shown },
+                )
+            })
+        }
+        AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(260))) {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.3f to Color.Black.copy(alpha = 0.15f), 0.55f to Color.Black.copy(alpha = 0.15f), 1f to Color.Black.copy(alpha = 0.9f))))
+        }
+        val margins = if (tv) Modifier.padding(horizontal = 48.dp, vertical = 32.dp) else Modifier.safeDrawingPadding().padding(16.dp)
+        AnimatedVisibility(shown, margins, enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { -it / 2 }, exit = fadeOut(tween(200)) + slideOutVertically(tween(240)) { -it / 2 }) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                BackButton()
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = Color.White, style = if (tv) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(episode, color = Color.White.copy(alpha = 0.7f), style = if (tv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium, maxLines = 1)
+                }
+            }
+        }
+        val failed = state.error != null
+        if (failed) {
+            Column(Modifier.align(Alignment.Center).padding(32.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.player_failed), color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Button({
+                    state.player.prepare()
+                    state.player.play()
+                }, Modifier.startsFocused(tv)) { Text(stringResource(R.string.common_retry)) }
+            }
+        } else if (state.waiting) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), Color.White, strokeWidth = 3.dp)
+        }
+        if (!tv && !failed) {
+            AnimatedVisibility(shown, Modifier.align(Alignment.Center), enter = fadeIn() + scaleIn(initialScale = 0.85f), exit = fadeOut() + scaleOut(targetScale = 0.85f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ skip(false) }) { Icon(painterResource(R.drawable.ic_rewind), stringResource(R.string.player_back), Modifier.size(32.dp), Color.White) }
+                    Box(Modifier.size(72.dp), Alignment.Center) {
+                        if (!state.waiting) IconButton({ state.toggle(); touched++ }, Modifier.size(72.dp)) { PlayIcon(state.playing, Modifier.size(52.dp)) }
+                    }
+                    IconButton({ skip(true) }) { Icon(painterResource(R.drawable.ic_forward), stringResource(R.string.player_forward), Modifier.size(32.dp), Color.White) }
+                }
+            }
+            flash?.let { forward ->
+                Icon(
+                    painterResource(if (forward) R.drawable.ic_forward else R.drawable.ic_rewind), null,
+                    Modifier.align(if (forward) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 72.dp).size(44.dp), Color.White,
+                )
+            }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).then(margins), Arrangement.spacedBy(if (tv) 14.dp else 6.dp)) {
+            AnimatedVisibility((shown || peek) && !failed, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) {
+                SeekBar(state, enabled = shown, onKey = ::skip) {
+                    dragging = it
+                    touched++
+                }
+            }
+            AnimatedVisibility(shown && !failed, enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 2 }, exit = fadeOut(tween(200)) + slideOutVertically(tween(240)) { it / 2 }) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = if (tv) 4.dp else 0.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    if (tv) {
+                        TvSurface({ state.toggle() }, Modifier.focusRequester(main), Color.White.copy(alpha = 0.22f), CircleShape) {
+                            Box(Modifier.size(52.dp), Alignment.Center) { PlayIcon(state.playing, Modifier.size(28.dp)) }
+                        }
+                    }
+                    if (next != null) {
+                        PlayerButton(next) {
+                            Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp))
+                            Text(stringResource(R.string.player_next), Modifier.padding(start = 6.dp))
+                        }
+                    }
+                    for (each in Panel.entries) if (choices(each, state).size > 1) PlayerButton({ panel = each }) { Text(stringResource(each.label)) }
+                }
+            }
+        }
+    }
+
+    panel?.let { open ->
+        SidePanel(stringResource(open.label), { panel = null }) {
+            val all = choices(open, state)
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(all) { i, choice ->
+                    Tile(choice.label, {
+                        choice.choose()
+                        panel = null
+                    }, Modifier.startsFocused(if (all.any { it.chosen }) choice.chosen else i == 0), trailing = { if (choice.chosen) Icon(Icons.Filled.Check, stringResource(R.string.player_chosen), Modifier.size(20.dp)) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerButton(click: () -> Unit, content: @Composable RowScope.() -> Unit) =
+    if (isTv()) OutlinedButton(click, content = content) else TextButton(click, content = content)
+
+@Composable
+private fun PlayIcon(playing: Boolean, modifier: Modifier) = Crossfade(playing, animationSpec = tween(150), label = "play") {
+    if (it) Icon(painterResource(R.drawable.ic_pause), stringResource(R.string.player_pause), modifier)
+    else Icon(Icons.Filled.PlayArrow, stringResource(R.string.player_play), modifier)
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun choices(panel: Panel, state: PlayerState): List<Choice> {
+    val player = state.player
+    val names = LocalContext.current.resources.let { remember(it) { DefaultTrackNameProvider(it) } }
+    fun of(type: Int) = state.tracks.groups.filter { it.type == type }.flatMap { group ->
+        (0 until group.length).filter { group.isTrackSupported(it) }.map { Triple(group, it, group.getTrackFormat(it)) }
+    }
+        // ExoPlayer always offers closed captions in HLS, whether there are any or not.
+        .filterNot { (_, _, format) -> format.sampleMimeType == MimeTypes.APPLICATION_CEA608 && format.language == null && format.label == null }
+        // The same sound at several bitrates is one choice, the one playing first.
+        .sortedByDescending { (group, i) -> group.isTrackSelected(i) }.distinctBy { (_, _, format) -> Triple(format.language, format.label, format.channelCount) }
+        .map { (group, i, format) ->
+            Choice(names.getTrackName(format), group.isTrackSelected(i)) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i)).build()
+            }
+        }
+    return when (panel) {
+        Panel.SPEED -> speeds.map { speed -> Choice(if (speed == 1f) stringResource(R.string.player_normal) else stringResource(R.string.player_times, speed.toString().removeSuffix(".0")), speed == state.speed) { player.setPlaybackSpeed(speed) } }
+        Panel.AUDIO -> of(C.TRACK_TYPE_AUDIO)
+        Panel.SUBTITLES -> of(C.TRACK_TYPE_TEXT).let { found ->
+            if (found.isEmpty()) return found
+            listOf(Choice(stringResource(R.string.player_off), found.none { it.chosen }) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            }) + found
+        }
+        Panel.QUALITY -> {
+            val fixed = player.trackSelectionParameters.overrides.keys.any { it.type == C.TRACK_TYPE_VIDEO }
+            // Of several with the same height, the best one.
+            val heights = state.tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.flatMap { group ->
+                (0 until group.length).filter { group.isTrackSupported(it) }.map { Triple(group, it, group.getTrackFormat(it)) }
+            }.filter { it.third.height > 0 }.sortedWith(compareByDescending<Triple<Tracks.Group, Int, androidx.media3.common.Format>> { it.third.height }.thenByDescending { it.third.bitrate }).distinctBy { it.third.height }
+            if (heights.size < 2) return emptyList()
+            listOf(Choice(stringResource(R.string.player_automatic), !fixed) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
+            }) + heights.map { (group, i, format) ->
+                Choice(stringResource(R.string.player_height, format.height), fixed && group.isTrackSelected(i)) {
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i)).build()
+                }
+            }
+        }
+    }
+}
+
+/** Where the episode is. Left and right move it on a TV, a finger drags it, and the picture follows once it stops. */
+@Composable
+private fun SeekBar(state: PlayerState, enabled: Boolean, onKey: (forward: Boolean, held: Int) -> Unit, drag: (Boolean) -> Unit) {
+    val tv = isTv()
+    var focused by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
+    val active = focused || held || state.target != null
+    val thickness by animateDpAsState(if (active) 7.dp else 4.dp, tween(140), label = "bar")
+    val knob by animateDpAsState(if (active || !tv) 8.dp else 0.dp, tween(140), label = "knob")
+    val label = stringResource(R.string.player_position)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val at = state.target ?: state.position
+        Row(Modifier.fillMaxWidth()) {
+            Text(clock(at), color = Color.White, style = if (tv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.weight(1f))
+            Text(clock(state.duration), color = Color.White.copy(alpha = 0.7f), style = if (tv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge)
+        }
+        Canvas(
+            Modifier.fillMaxWidth().height(28.dp)
+                .semantics {
+                    contentDescription = label
+                    progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..state.duration.toFloat().coerceAtLeast(1f))
+                    setProgress { state.land(it.toLong()); true }
+                }
+                .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent {
+                    val down = it.type == KeyEventType.KeyDown
+                    when (it.key) {
+                        Key.DirectionRight -> if (down) onKey(true, it.nativeKeyEvent.repeatCount)
+                        Key.DirectionLeft -> if (down) onKey(false, it.nativeKeyEvent.repeatCount)
+                        Key.DirectionCenter, Key.Enter -> if (down && it.nativeKeyEvent.repeatCount == 0) {
+                            state.target?.let(state::land) ?: state.toggle()
+                        }
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    true
+                }
+                .focusable(enabled && tv)
+                .pointerInput(Unit) { detectTapGestures { if (state.duration > 0) state.land((it.x / size.width * state.duration).toLong()) } }
+                .pointerInput(Unit) {
+                    fun move(x: Float) {
+                        if (state.duration > 0) state.target = (x / size.width * state.duration).toLong().coerceIn(0, state.duration)
+                    }
+                    fun done() {
+                        held = false
+                        drag(false)
+                    }
+                    detectDragGestures({ held = true; drag(true); move(it.x) }, ::done, ::done) { change, _ -> move(change.position.x) }
+                },
+        ) {
+            val height = thickness.toPx()
+            val top = (size.height - height) / 2
+            val total = state.duration.toFloat().coerceAtLeast(1f)
+            fun line(until: Float, color: Color) = drawRoundRect(color, Offset(0f, top), Size(size.width * until.coerceIn(0f, 1f), height), CornerRadius(height / 2))
+            line(1f, Color.White.copy(alpha = 0.25f))
+            line(state.buffered / total, Color.White.copy(alpha = 0.3f))
+            line(at / total, Color.White)
+            if (knob > 0.dp) drawCircle(Color.White, knob.toPx(), Offset(size.width * (at / total).coerceIn(0f, 1f), size.height / 2))
+        }
+    }
+}
+
+/** 1:02:03, or 2:03 under an hour. */
+internal fun clock(ms: Long): String {
+    val s = ms.coerceAtLeast(0) / 1000
+    val rest = "%02d".format(java.util.Locale.ROOT, s % 60)
+    return if (s >= 3600) "${s / 3600}:${"%02d".format(java.util.Locale.ROOT, s / 60 % 60)}:$rest" else "${s / 60}:$rest"
+}

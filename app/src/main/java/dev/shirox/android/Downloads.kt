@@ -9,7 +9,10 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.input.key.type
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -40,6 +43,12 @@ import dev.shirox.core.SearchItem
 import dev.shirox.core.StreamResult
 import dev.shirox.core.SubtitleTrack
 import dev.shirox.core.WatchProgress
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,12 +59,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.IOException
-import java.security.MessageDigest
-import java.util.concurrent.Executors
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** What a download is of; kept with it, so it opens with no network and without asking the module. */
 sealed interface Saved {
@@ -136,6 +139,9 @@ class NoRoom : RuntimeException()
  */
 @OptIn(UnstableApi::class)
 object Downloads {
+    /** Something is still coming in. */
+    fun busy() = entries.values.any { it.state == Download.STATE_DOWNLOADING || it.state == Download.STATE_QUEUED }
+
     data class Entry(val id: String, val item: Saved, val state: Int, val percent: Float, val bytes: Long) {
         val done get() = state == Download.STATE_COMPLETED
     }

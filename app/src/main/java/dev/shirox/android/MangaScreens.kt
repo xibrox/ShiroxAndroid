@@ -2,45 +2,38 @@ package dev.shirox.android
 
 import android.text.Html
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import dev.shirox.core.ListStatus
 import dev.shirox.core.MangaChapter
 import dev.shirox.core.MangaLink
@@ -83,7 +76,7 @@ internal fun MangaChapter.name(): String = title ?: stringResource(R.string.mang
 fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Screen) -> Unit) {
     val module = remember { Modules.list().firstOrNull { it.id == moduleId } }
     if (module == null) {
-        Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text(stringResource(R.string.manga_module_gone)) }
+        EmptyView(Icons.Filled.Warning, stringResource(R.string.manga_module_gone))
         return
     }
     val listed by load("chapters:$moduleId:${manga.href}") { chaptersOf(module, manga) }
@@ -105,9 +98,10 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
     }
 
     Column(Modifier.systemBarsPadding()) {
-        LoadView(chapters) { list ->
+        TopBar(manga.title) { DownloadChip(downloading) { downloading = it } }
+        LoadView(chapters, { TileBones() }) { list ->
             if (list.isEmpty()) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) { Text(stringResource(R.string.manga_no_chapters)) }
+                EmptyView(Icons.Filled.Warning, stringResource(R.string.manga_no_chapters))
                 return@LoadView
             }
             // After the chapters, which are what the page is for; without it the page just says less.
@@ -124,41 +118,46 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
             val next = nextToRead(list, place, read, tracked)
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(240.dp),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = LocalEdges.current.let { PaddingValues(it.start, 16.dp, it.end, 40.dp) },
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        AsyncImage(manga.image.ifEmpty { null }, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.width(120.dp).aspectRatio(2f / 3f))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(manga.title, style = MaterialTheme.typography.titleLarge)
-                            if (next != null) {
-                                Button(onClick = { read(next) }, modifier = Modifier.focusRing()) {
-                                    Text(if (place == null && next == list.first()) stringResource(R.string.manga_read) else stringResource(R.string.manga_continue, next.name()), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.appear(), Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Cover(manga.image.ifEmpty { null }, null, Modifier.width(124.dp).aspectRatio(2f / 3f).clip(posterShape))
+                            Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                                if (next != null) {
+                                    Button({ read(next) }, Modifier.remembersFocus("read", first = true)) {
+                                        Text(if (place == null && next == list.first()) stringResource(R.string.manga_read) else stringResource(R.string.manga_continue, next.name()), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
+                                if (link != null) TrackingButton(link) { open(Screen.LinkManga(moduleId, manga)) }
+                                if (entry != null) ListEntryButton(entry, anilistId, manga.title, (entry as? Load.Ready)?.value?.chapters, manga = true)
                             }
-                            if (link != null) TrackingButton(link) { open(Screen.LinkManga(moduleId, manga)) }
-                            if (entry != null) ListEntryButton(entry, anilistId, manga.title, (entry as? Load.Ready)?.value?.chapters, manga = true)
-                            DownloadChip(downloading) { downloading = it }
-                            (about as? Load.Ready)?.value?.let { details ->
-                                if (details.tags.isNotEmpty()) {
-                                    Text(details.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                                // Taken from the site's page, often with its HTML entities.
-                                val text = remember(details) { Html.fromHtml(details.description.replace("\n", "<br>"), Html.FROM_HTML_MODE_COMPACT).toString().trim() }
-                                Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 8, overflow = TextOverflow.Ellipsis)
+                        }
+                        (about as? Load.Ready)?.value?.let { details ->
+                            // Taken from the site's page, often with its HTML entities.
+                            val text = remember(details) { Html.fromHtml(details.description.replace("\n", "<br>"), Html.FROM_HTML_MODE_COMPACT).toString().trim() }
+                            if (details.tags.isNotEmpty()) {
+                                Text(details.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
+                            Synopsis(text)
                         }
                     }
                 }
-                items(list, key = { it.href }) { chapter ->
+                itemsIndexed(list, key = { _, chapter -> chapter.href }) { i, chapter ->
                     val kept = Downloads.chapter(moduleId, chapter.href)
-                    OutlinedButton(onClick = { if (!downloading) read(chapter) else if (kept == null) Downloads.add(moduleId, manga, chapter) }, modifier = Modifier.focusRing()) {
-                        DownloadMark(kept)
-                        if (chapter.href in read) Icon(Icons.Filled.Check, stringResource(R.string.manga_read_mark), Modifier.size(16.dp).padding(end = 4.dp))
-                        Text(chapter.name(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    val done = chapter.href in read
+                    Tile(
+                        chapter.name(), { if (!downloading) read(chapter) else if (kept == null) Downloads.add(moduleId, manga, chapter) },
+                        Modifier.appear(i).remembersFocus(chapter.href), dim = done,
+                        trailing = {
+                            DownloadMark(kept)
+                            if (done) Icon(Icons.Filled.Check, stringResource(R.string.manga_read_mark), Modifier.size(18.dp))
+                            else if (downloading && kept == null) Icon(Icons.Filled.Add, null, Modifier.size(18.dp), faint())
+                        },
+                    )
                 }
             }
         }
@@ -169,7 +168,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
 @Composable
 private fun TrackingButton(found: Load<List<MangaLink>>, change: () -> Unit) {
     val link = (found as? Load.Ready)?.value?.firstOrNull()
-    OutlinedButton(onClick = change, modifier = Modifier.focusRing()) {
+    OutlinedButton(onClick = change, modifier = Modifier) {
         val text = when {
             found is Load.Loading -> stringResource(R.string.manga_link_loading)
             link == null -> stringResource(R.string.manga_link)
@@ -190,29 +189,15 @@ fun LinkMangaScreen(moduleId: String, manga: SearchItem, done: () -> Unit) {
         done()
     }
     Column(Modifier.systemBarsPadding()) {
-        Text(stringResource(R.string.manga_link_choose, manga.title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
-        OutlinedButton(onClick = { choose(null) }, modifier = Modifier.padding(horizontal = 16.dp).focusRing()) { Text(stringResource(R.string.manga_link_none)) }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = searchActions { query = text.trim() },
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-        )
+        TopBar(stringResource(R.string.manga_link_choose, manga.title))
+        OutlinedButton(onClick = { choose(null) }, modifier = Modifier.edges()) { Text(stringResource(R.string.manga_link_none)) }
+        SearchField(text, { text = it }, R.string.search_placeholder_manga) { query = text.trim() }
         val results by load("linkSearch:$query") { Core.anilist.searchManga(query) }
-        LoadView(results) { media ->
+        LoadView(results, { PosterBones() }) { media ->
             if (media.isEmpty()) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) { Text(stringResource(R.string.search_no_results, query)) }
+                EmptyView(Icons.Filled.Search, stringResource(R.string.search_no_results, query))
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(120.dp),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    items(media, key = { it.id }) { m -> MediaCard(m.title.display(), m.coverExtraLarge ?: m.coverLarge, { choose(m) }) }
-                }
+                PosterGrid { itemsIndexed(media, key = { _, m -> m.id }) { i, m -> MediaCard(m.title.display(), m.coverExtraLarge ?: m.coverLarge, { choose(m) }, Modifier.appear(i)) } }
             }
         }
     }
@@ -222,6 +207,7 @@ fun LinkMangaScreen(moduleId: String, manga: SearchItem, done: () -> Unit) {
 @Composable
 fun FindMangaScreen(media: Media, open: (Screen) -> Unit, found: (Screen.Manga) -> Unit) {
     Column(Modifier.systemBarsPadding()) {
+        TopBar(media.title.display())
         ModuleSearch(manga = true, media.title.display(), open) { module, item ->
             Account.linkManga(module.id, item, media)
             found(Screen.Manga(module.id, item))

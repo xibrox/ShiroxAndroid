@@ -9,6 +9,15 @@
     <string name="search_title">Search</string>
     <string name="search_placeholder">Search anime</string>
     <string name="search_no_results">No results for \"%1$s\"</string>
+    <string name="home_title">Home</string>
+    <string name="home_details">Details</string>
+    <string name="common_back">Back</string>
+    <string name="common_clear">Clear</string>
+    <string name="common_more">More</string>
+    <string name="common_less">Less</string>
+    <string name="library_count">%1$s  %2$d</string>
+    <string name="modules_remove_ask">Remove the module %1$s?</string>
+    <string name="modules_remove_ask_note">What you watched or read with it stays marked. You can add it again with its link.</string>
     <string name="common_retry">Retry</string>
     <string name="common_unknown">Unknown</string>
     <string name="error_rate_limited">AniList is busy right now. Try again in a minute.</string>
@@ -22,6 +31,8 @@
     <string name="detail_next_episode" tools:ignore="PluralsCandidate">Episode %1$d airs next</string>
     <string name="detail_related">Related</string>
     <string name="detail_watch">Watch</string>
+    <string name="detail_continue">Continue Episode %1$d</string>
+    <string name="detail_all_episodes">All Episodes</string>
     <string name="modules_title">Modules</string>
     <string name="modules_add">Add</string>
     <string name="modules_remove">Remove</string>
@@ -147,4 +158,21 @@
     <string name="downloads_full">Not enough space</string>
     <string name="downloads_remove">Remove the download of %1$s?</string>
     <string name="downloads_remove_note">What you watched or read stays marked.</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_audio">Audio</string>
+    <string name="player_quality">Quality</string>
+    <string name="player_speed">Speed</string>
+    <string name="player_off">Off</string>
+    <string name="player_automatic">Automatic</string>
+    <string name="player_normal">Normal</string>
+    <string name="player_times">%1$s×</string>
+    <string name="player_height">%1$dp</string>
+    <string name="player_chosen">Chosen</string>
+    <string name="player_next">Next Episode</string>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_back">Back 10 seconds</string>
+    <string name="player_forward">Forward 10 seconds</string>
+    <string name="player_position">Position</string>
+    <string name="player_failed">This stream didn\'t play. Try again, or go back and choose another.</string>
 </resources>

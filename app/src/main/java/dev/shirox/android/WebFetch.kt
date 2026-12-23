@@ -19,14 +19,16 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.ui.input.key.key
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.shirox.core.WebFetcher
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
 
 /** Signs web pages out everywhere: one cookie jar serves every web view in the app. */
 fun clearWebSession(done: () -> Unit = {}) {

@@ -4,22 +4,80 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.shirox.core.Media
 import dev.shirox.core.SearchItem
 import dev.shirox.core.StreamResult
@@ -33,7 +91,8 @@ sealed interface Screen {
     data object Home : Screen
     data object Search : Screen
     data object Library : Screen
-    data class Detail(val id: Long) : Screen
+    /** The rest is what the poster chosen already knew, on screen while the page loads. */
+    data class Detail(val id: Long, val title: String, val cover: String?, val hero: String? = null) : Screen
     data class Watch(val show: ShowInfo) : Screen
     /** [resume] plays that episode as soon as the list loads (from Continue Watching). */
     data class Episodes(val moduleId: String, val href: String, val show: ShowInfo, val resume: WatchProgress? = null) : Screen
@@ -53,6 +112,8 @@ sealed interface Screen {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val clear = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(clear, clear)
         setContent { ShiroxApp() }
     }
 
@@ -62,46 +123,115 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Black, white and greys, so the artwork is the only colour. */
 private val colors = darkColorScheme(
-    primary = Color(0xFFE8E8E8),
+    primary = Color(0xFFF2F2F2),
     onPrimary = Color.Black,
+    secondary = Color(0xFFC9C9CC),
+    onSecondary = Color.Black,
+    // Chosen chips and the bar's current tab.
+    secondaryContainer = Color(0xFFE8E8E8),
+    onSecondaryContainer = Color.Black,
     background = Color.Black,
-    surface = Color(0xFF121212),
-    surfaceVariant = Color(0xFF1E1E1E),
+    onBackground = Color(0xFFF2F2F2),
+    surface = Color.Black,
+    onSurface = Color(0xFFF2F2F2),
+    surfaceVariant = Color(0xFF1E1E20),
+    onSurfaceVariant = Color(0xFFA0A0A6),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF161618),
+    surfaceContainer = Color(0xFF1A1A1C),
+    surfaceContainerHigh = Color(0xFF242427),
+    surfaceContainerHighest = Color(0xFF2E2E32),
+    outline = Color(0xFF55555B),
+    outlineVariant = Color(0xFF333338),
 )
 
+private val type = Typography().run {
+    copy(
+        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+        headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
+    )
+}
+
+/** What the bar at the bottom of a phone and the menu of a TV lead to. */
+private enum class Tab(val screen: Screen, val label: Int) {
+    HOME(Screen.Home, R.string.home_title),
+    SEARCH(Screen.Search, R.string.search_title),
+    LIBRARY(Screen.Library, R.string.library_title),
+    DOWNLOADS(Screen.Downloads, R.string.downloads_title),
+    SETTINGS(Screen.Settings, R.string.settings_title),
+}
+
+@Composable
+private fun Tab.icon(): Painter = when (this) {
+    Tab.HOME -> rememberVectorPainter(Icons.Filled.Home)
+    Tab.SEARCH -> rememberVectorPainter(Icons.Filled.Search)
+    Tab.LIBRARY -> rememberVectorPainter(Icons.AutoMirrored.Filled.List)
+    Tab.DOWNLOADS -> painterResource(R.drawable.ic_download)
+    Tab.SETTINGS -> rememberVectorPainter(Icons.Filled.Settings)
+}
+
+/** Nobody to show a library of without an account. */
+private fun tabs() = Tab.entries.filter { it != Tab.LIBRARY || Account.current != null }
+
+private val barHeight = 80.dp
+
+/** A place in the stack; the same screen can be in it twice. */
+private data class Entry(val index: Int, val screen: Screen) {
+    val key get() = "$index:$screen"
+    val isTab get() = index < 2 && Tab.entries.any { it.screen == screen }
+    val full get() = screen is Screen.Player || screen is Screen.Reader
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun ShiroxApp() {
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
-    val open: (Screen) -> Unit = { stack.add(it) }
     // Keeps each screen's scroll position while another is on top of it.
     val saved = rememberSaveableStateHolder()
-    val key = { index: Int -> "$index:${stack[index]}" }
-    val back = {
-        saved.removeState(key(stack.lastIndex))
+    fun top() = Entry(stack.lastIndex, stack.last())
+    fun back() {
+        saved.removeState(top().key)
         stack.removeAt(stack.lastIndex)
     }
-    val replace: (Screen) -> Unit = {
-        saved.removeState(key(stack.lastIndex))
-        stack[stack.lastIndex] = it
+    fun replace(screen: Screen) {
+        saved.removeState(top().key)
+        stack[stack.lastIndex] = screen
+    }
+    fun choose(tab: Tab) {
+        if (tab.screen == stack.last()) return
+        // Fetched again on each visit, since the lists also change elsewhere.
+        if (tab == Tab.LIBRARY) Account.forgetLists()
+        while (stack.size > 1) back()
+        if (tab != Tab.HOME) stack.add(tab.screen)
     }
     BackHandler(enabled = stack.size > 1) { back() }
 
+    val last = remember { mutableStateOf<FocusRequester?>(null) }
     // As on the iPhone, only the player and the reader turn with the phone. Tablets and TVs do as they like.
+    val tv = isTv()
     val activity = LocalContext.current as Activity
-    val upright = !isTv() && LocalConfiguration.current.smallestScreenWidthDp < 600 && stack.last() !is Screen.Player && stack.last() !is Screen.Reader
+    val upright = !tv && LocalConfiguration.current.smallestScreenWidthDp < 600 && !top().full
     LaunchedEffect(upright) {
         activity.requestedOrientation = if (upright) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
-    MaterialTheme(colorScheme = colors) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            CompositionLocalProvider(LocalOpen provides open) { saved.SaveableStateProvider(key(stack.lastIndex)) {
-                when (val screen = stack.last()) {
+    @Composable
+    fun Show(entry: Entry) {
+        // A screen on its way out can't open anything: a second tap would open it twice.
+        val open: (Screen) -> Unit = { if (entry == top()) stack.add(it) }
+        val leave = { if (entry == top()) back() }
+        saved.SaveableStateProvider(entry.key) {
+            val edges = if (!tv) phoneEdges else if (entry.isTab) tvTabEdges else tvEdges
+            CompositionLocalProvider(LocalEdges provides edges, LocalLastFocus provides last, LocalOpen provides open, LocalFocusMemory provides rememberSaveable { mutableStateOf<String?>(null) }) {
+                when (val screen = entry.screen) {
                     Screen.Home -> HomeScreen(open)
                     Screen.Search -> SearchScreen(open)
                     Screen.Library -> LibraryScreen(open)
-                    is Screen.Detail -> DetailScreen(screen.id, open)
+                    is Screen.Detail -> DetailScreen(screen, open)
                     is Screen.Watch -> WatchScreen(screen.show, open)
                     is Screen.Episodes -> EpisodesScreen(screen.moduleId, screen.href, screen.show, screen.resume, open)
                     is Screen.Player -> PlayerScreen(screen.stream, screen.progress, screen.download) {
@@ -111,22 +241,105 @@ fun ShiroxApp() {
                         stack.removeAt(stack.lastIndex)
                         val i = stack.lastIndex
                         (stack[i] as? Screen.Episodes)?.let {
-                            saved.removeState(key(i))
+                            saved.removeState(top().key)
                             stack[i] = it.copy(resume = screen.progress.copy(episodeNumber = screen.progress.episodeNumber + 1, episodeHref = null))
                         }
-                        if (stack[i] == Screen.Downloads) Downloads.ready(screen.progress.showKey, screen.progress.episodeNumber + 1)?.let { open(Downloads.screen(it)) }
+                        if (stack[i] == Screen.Downloads) Downloads.ready(screen.progress.showKey, screen.progress.episodeNumber + 1)?.let { stack.add(Downloads.screen(it)) }
                     }
                     is Screen.Manga -> MangaScreen(screen.moduleId, screen.manga, screen.resume, open)
-                    is Screen.LinkManga -> LinkMangaScreen(screen.moduleId, screen.manga) { back() }
-                    is Screen.FindManga -> FindMangaScreen(screen.media, open) { replace(it) }
+                    is Screen.LinkManga -> LinkMangaScreen(screen.moduleId, screen.manga) { leave() }
+                    is Screen.FindManga -> FindMangaScreen(screen.media, open) { if (entry == top()) replace(it) }
                     is Screen.Reader -> ReaderScreen(screen) { chapter -> replace(screen.copy(chapterHref = chapter.href)) }
                     Screen.Downloads -> DownloadsScreen(open)
                     Screen.ModuleList -> ModulesScreen()
                     Screen.Settings -> SettingsScreen(open)
-                    Screen.AniListLogin -> AniListLoginScreen { back() }
-                    is Screen.SiteCheckPage -> SiteCheckScreen(screen.url) { back() }
+                    Screen.AniListLogin -> AniListLoginScreen { leave() }
+                    is Screen.SiteCheckPage -> SiteCheckScreen(screen.url) { leave() }
                 }
-            } }
+            }
+        }
+    }
+
+    MaterialTheme(colorScheme = colors, typography = type) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            val entry = top()
+            // The player and the reader save where they were as they leave, which has to happen
+            // before the screen behind reads it. So they aren't kept around for an animation.
+            if (entry.full) {
+                Show(entry)
+                return@Surface
+            }
+            Box(Modifier.enter()) {
+                SharedTransitionLayout {
+                    AnimatedContent(entry, transitionSpec = { change(tv) }, contentKey = { it.key }, label = "screen") { shown ->
+                        CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout.takeIf { !tv }, LocalScreenVisibility provides this) {
+                            Box(Modifier.fillMaxSize().padding(bottom = if (shown.isTab && !tv) barHeight else 0.dp)) { Show(shown) }
+                        }
+                    }
+                }
+                if (tv && entry.isTab) {
+                    SideMenu(
+                        tabs().map { tab -> MenuItem(stringResource(tab.label), tab.icon(), tab.screen == entry.screen, tab == Tab.DOWNLOADS && Downloads.busy()) { choose(tab) } },
+                        last, home = { choose(Tab.HOME) }.takeIf { entry.screen != Screen.Home },
+                    )
+                }
+                if (!tv) {
+                    AnimatedVisibility(
+                        entry.isTab, Modifier.align(Alignment.BottomCenter),
+                        enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+                    ) { TabBar(entry.screen, ::choose) }
+                }
+            }
+        }
+    }
+}
+
+/** Fades in what the player or the reader was over. */
+private fun Modifier.enter(): Modifier = composed {
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { alpha.animateTo(1f, tween(250)) }
+    graphicsLayer { this.alpha = alpha.value }
+}
+
+/** Tabs fade, going further in slides one way and coming back the other, and a flying poster leads by itself. */
+private fun AnimatedContentTransitionScope<Entry>.change(tv: Boolean): ContentTransform {
+    val from = initialState
+    val to = targetState
+    // The details page, being opened or left.
+    val poster = ((if (to.index > from.index) to else from).screen as? Screen.Detail)?.hero != null
+    val fade = fadeIn(tween(220, 60)) togetherWith fadeOut(tween(120))
+    return when {
+        tv || from.isTab && to.isTab -> fade
+        poster -> fadeIn(tween(300)) togetherWith fadeOut(tween(300))
+        to.index > from.index -> fadeIn(tween(260)) + slideInHorizontally(tween(320)) { it / 6 } togetherWith fadeOut(tween(200)) + slideOutHorizontally(tween(320)) { -it / 12 }
+        to.index < from.index -> fadeIn(tween(260)) + slideInHorizontally(tween(320)) { -it / 12 } togetherWith fadeOut(tween(200)) + slideOutHorizontally(tween(320)) { it / 6 }
+        else -> fade
+    }
+}
+
+@Composable
+private fun TabBar(current: Screen, choose: (Tab) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        for (tab in tabs()) {
+            val chosen = tab.screen == current
+            val scale by animateFloatAsState(if (chosen) 1.1f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "tab")
+            NavigationBarItem(
+                selected = chosen,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    choose(tab)
+                },
+                icon = {
+                    BadgedBox({ if (tab == Tab.DOWNLOADS && Downloads.busy()) Badge() }, Modifier.scale(scale)) {
+                        // Its name is right below it.
+                        Icon(tab.icon(), null)
+                    }
+                },
+                // Five of them only just fit a narrow phone.
+                label = { Text(stringResource(tab.label), softWrap = false, overflow = TextOverflow.Visible, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)) },
+                colors = NavigationBarItemDefaults.colors(selectedTextColor = MaterialTheme.colorScheme.onSurface),
+            )
         }
     }
 }

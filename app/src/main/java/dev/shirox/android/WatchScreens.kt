@@ -1,34 +1,46 @@
 package dev.shirox.android
 
+import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,23 +48,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.shirox.core.EpisodeLink
+import dev.shirox.core.Media
 import dev.shirox.core.SearchItem
 import dev.shirox.core.StreamResult
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.runtime.LaunchedEffect
-import dev.shirox.core.EpisodeLink
 import dev.shirox.core.WatchProgress
 import dev.shirox.core.libraryShowKey
-import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -60,6 +70,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun WatchScreen(show: ShowInfo, open: (Screen) -> Unit) {
     Column(Modifier.systemBarsPadding()) {
+        TopBar(show.title)
         ModuleSearch(manga = false, show.title, open) { module, item -> open(Screen.Episodes(module.id, item.href, show)) }
     }
 }
@@ -69,16 +80,7 @@ fun WatchScreen(show: ShowInfo, open: (Screen) -> Unit) {
 fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: (InstalledModule, SearchItem) -> Unit) {
     val modules = remember { Modules.list().filter { it.isManga == manga } }
     if (modules.isEmpty()) {
-        Column(
-            Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(stringResource(if (manga) R.string.manga_no_modules else R.string.watch_no_modules), style = MaterialTheme.typography.bodyLarge)
-            Button(onClick = { open(Screen.ModuleList) }, modifier = Modifier.padding(top = 16.dp).focusRing()) {
-                Text(stringResource(R.string.modules_title))
-            }
-        }
+        EmptyView(Icons.Filled.Add, stringResource(if (manga) R.string.manga_no_modules else R.string.watch_no_modules), stringResource(R.string.modules_title)) { open(Screen.ModuleList) }
         return
     }
     var moduleId by rememberSaveable { mutableStateOf(modules.first().id) }
@@ -87,41 +89,28 @@ fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: 
     var query by rememberSaveable { mutableStateOf(start) }
 
     Column {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).edges(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             modules.forEach { m ->
                 FilterChip(
                     selected = m.id == module.id,
                     onClick = { moduleId = m.id },
                     label = { Text(m.manifest.sourceName) },
-                    modifier = Modifier.focusRing(RoundedCornerShape(8.dp)),
+                    modifier = Modifier,
                 )
             }
         }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            placeholder = if (manga) { { Text(stringResource(R.string.search_placeholder_manga)) } } else null,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = searchActions { query = text.trim() },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        )
+        SearchField(text, { text = it }, if (manga) R.string.search_placeholder_manga else R.string.search_placeholder) { query = text.trim() }
         if (query.isEmpty()) return@Column
         val results by load("msearch:${module.id}:$query") {
             Modules.ask(module) { m -> (if (manga) m.mangaSearch(query) else m.search(query)).filter { it.href.isNotEmpty() }.distinctBy { it.href } }
         }
-        LoadView(results) { items ->
+        LoadView(results, { PosterBones() }) { items ->
             if (items.isEmpty()) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) { Text(stringResource(R.string.search_no_results, query)) }
+                EmptyView(Icons.Filled.Search, stringResource(R.string.search_no_results, query))
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(120.dp),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    items(items, key = { it.href }) { item ->
-                        MediaCard(item.title, item.image.ifEmpty { null }, { choose(module, item) })
+                PosterGrid {
+                    itemsIndexed(items, key = { _, item -> item.href }) { i, item ->
+                        MediaCard(item.title, item.image.ifEmpty { null }, { choose(module, item) }, Modifier.appear(i), hero = "found:${module.id}${item.href}", first = i == 0)
                     }
                 }
             }
@@ -139,7 +128,8 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         Modules.ask(module) { it.episodes(href) }
     }
     val scope = rememberCoroutineScope()
-    var finding by remember { mutableStateOf(false) }
+    // The episode whose stream is being looked for.
+    var finding by remember { mutableStateOf<String?>(null) }
     var choices by remember { mutableStateOf<Pair<List<StreamResult>, WatchProgress>?>(null) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
 
@@ -147,10 +137,12 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     // The stream chosen for one download serves the ones after it.
     var downloadStream by rememberSaveable { mutableStateOf<String?>(null) }
 
+    var search by remember { mutableStateOf<Job?>(null) }
+
     /** Runs [work] with the spinner up, and shows what goes wrong. */
-    fun find(work: suspend () -> Unit) {
-        finding = true
-        scope.launch {
+    fun find(episode: String, work: suspend () -> Unit) {
+        finding = episode
+        search = scope.launch {
             try {
                 work()
             } catch (e: CancellationException) {
@@ -159,7 +151,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
                 Log.w("Shirox", "Finding or downloading a stream failed", e)
                 failure = e
             } finally {
-                finding = false
+                finding = null
             }
         }
     }
@@ -172,7 +164,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     }
 
     fun play(episode: EpisodeLink, preferredStream: String? = null) {
-        if (finding) return
+        if (finding != null) return
         val kept = Downloads.episode(moduleId, episode.href)
         if (downloading && kept != null) return
         if (kept?.done == true) return open(Downloads.screen(kept))
@@ -185,7 +177,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
             streamTitle = null, watchedSeconds = saved?.watchedSeconds ?: 0.0, totalSeconds = saved?.totalSeconds ?: 0.0,
             totalEpisodes = show.totalEpisodes, isAiring = show.airing, updatedAt = 0,
         )
-        find {
+        find(episode.href) {
             // Not cached: stream URLs expire.
             val streams = withContext(Dispatchers.IO) { Modules.ask(module) { it.streams(episode.href) } }
             val preferred = streams.firstOrNull { preferredStream != null && it.title == preferredStream }
@@ -201,6 +193,8 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     // From Continue Watching: play that episode once, on the stream used last time. Coming back
     // from the player shows the list instead of starting again.
     var resumed by rememberSaveable { mutableStateOf(resume == null) }
+    // Until it plays, all there is to see is which episode is on its way.
+    var starting by remember { mutableStateOf(!resumed) }
     LaunchedEffect(episodes) {
         // One that was downloaded needs neither the list nor a network.
         val kept = resume?.takeIf { !resumed }?.let { Downloads.ready(showKey, it.episodeNumber) }
@@ -208,69 +202,153 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
             resumed = true
             open(Downloads.screen(kept))
         }
+        if (episodes is Load.Failed) starting = false
         val list = (episodes as? Load.Ready)?.value ?: return@LaunchedEffect
         if (resumed) return@LaunchedEffect
         resumed = true
         list.firstOrNull { it.number.toInt() == resume?.episodeNumber }?.let { play(it, resume?.streamTitle) }
+        // Over with the search, whether it found the stream, several, or none.
+        search?.join()
+        starting = false
+    }
+    if (starting && resume != null) {
+        BackHandler {
+            resumed = true
+            search?.cancel()
+            starting = false
+        }
+        Starting(show, resume.episodeNumber)
+        return
     }
 
-    Column(Modifier.systemBarsPadding()) {
-        Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
-            DownloadChip(downloading) { downloading = it }
-        }
-        LoadView(episodes) { list ->
-            if (list.isEmpty()) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) { Text(stringResource(R.string.episodes_none)) }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(150.dp),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(list, key = { it.href }) { episode ->
-                        val number = episode.number.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
-                        val watched = Core.library.isWatched(showKey, episode.number.toInt())
-                        val saved = Core.library.progress(showKey, episode.number.toInt())?.takeIf { it.episodeHref == episode.href && it.totalSeconds > 0 }
-                        OutlinedButton(onClick = { play(episode, downloadStream.takeIf { downloading }) }, enabled = !finding || downloading, modifier = Modifier.focusRing()) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    DownloadMark(Downloads.episode(moduleId, episode.href))
-                                    if (watched) Icon(Icons.Filled.Check, stringResource(R.string.episodes_watched), Modifier.size(16.dp).padding(end = 4.dp))
-                                    Text(episode.title ?: stringResource(R.string.episodes_number, number), maxLines = 1)
-                                }
-                                saved?.let { LinearProgressIndicator(progress = { (it.watchedSeconds / it.totalSeconds).toFloat() }, Modifier.fillMaxWidth().padding(top = 4.dp)) }
+    // Where to go on: the episode under way, or the first of them.
+    fun current(list: List<EpisodeLink>): Int {
+        val number = resume?.episodeNumber ?: Core.library.continueWatching().firstOrNull { it.showKey == showKey }?.episodeNumber
+        return list.indexOfFirst { it.number.toInt() == number }.coerceAtLeast(0)
+    }
+
+    val tv = isTv()
+    val grid = @Composable { list: List<EpisodeLink> ->
+        val at = remember(list) { current(list) }
+        val edges = LocalEdges.current
+        LazyVerticalGrid(
+            // Names need more room than numbers.
+            columns = GridCells.Adaptive(if (tv && list.any { it.name() != null }) 260.dp else 150.dp),
+            state = rememberLazyGridState(at),
+            contentPadding = if (tv) PaddingValues(start = 12.dp, end = edges.end, top = 40.dp, bottom = 40.dp) else PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(list, key = { _, episode -> episode.href }) { i, episode ->
+                val number = episode.number.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
+                val watched = Core.library.isWatched(showKey, episode.number.toInt())
+                val saved = Core.library.progress(showKey, episode.number.toInt())?.takeIf { it.episodeHref == episode.href && it.totalSeconds > 0 }
+                val name = stringResource(R.string.episodes_number, number)
+                val title = episode.name()
+                Tile(
+                    title ?: name,
+                    { play(episode, downloadStream.takeIf { downloading }) },
+                    Modifier.appear(i).remembersFocus(episode.href, first = i == at),
+                    // Not disabled while looking: a remote would lose its place.
+                    dim = watched,
+                    note = name.takeIf { title != null },
+                    progress = saved?.let { (it.watchedSeconds / it.totalSeconds).toFloat() },
+                    trailing = {
+                        DownloadMark(Downloads.episode(moduleId, episode.href))
+                        Crossfade(finding == episode.href, label = "finding") { busy ->
+                            when {
+                                busy -> CircularProgressIndicator(Modifier.size(18.dp), LocalContentColor.current, strokeWidth = 2.dp)
+                                watched -> Icon(Icons.Filled.Check, stringResource(R.string.episodes_watched), Modifier.size(18.dp))
+                                else -> Icon(if (downloading) Icons.Filled.Add else Icons.Filled.PlayArrow, null, Modifier.size(18.dp), faint())
                             }
                         }
-                    }
-                }
+                    },
+                )
             }
         }
     }
-
-    if (finding) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+    val body = @Composable {
+        LoadView(episodes, { TileBones() }) { list ->
+            if (list.isEmpty()) EmptyView(Icons.Filled.Warning, stringResource(R.string.episodes_none)) else grid(list)
+        }
     }
+    if (tv) {
+        Backdrop(show.artwork(), 0.3f)
+        // The show stays in sight on the left while its episodes scroll.
+        Row {
+            Column(Modifier.width(300.dp).fillMaxHeight().padding(start = LocalEdges.current.start, end = 20.dp, top = 40.dp), Arrangement.spacedBy(14.dp)) {
+                Cover(show.image, null, Modifier.width(150.dp).aspectRatio(2f / 3f).clip(posterShape))
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                val count = (episodes as? Load.Ready)?.value?.size
+                Text(
+                    listOfNotNull(module.manifest.sourceName, count?.let { pluralStringResource(R.plurals.detail_episodes, it, it) }).joinToString("  ·  "),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                )
+                DownloadChip(downloading) { downloading = it }
+            }
+            Box(Modifier.weight(1f)) { body() }
+        }
+    } else {
+        Column(Modifier.systemBarsPadding()) {
+            TopBar(title) { DownloadChip(downloading) { downloading = it } }
+            body()
+        }
+    }
+
     choices?.let { (streams, progress) ->
-        AlertDialog(
-            onDismissRequest = { choices = null },
-            title = { Text(stringResource(R.string.streams_choose)) },
-            text = {
-                LazyColumn {
-                    items(streams.size) { i ->
-                        val stream = streams[i]
-                        TextButton(onClick = { choices = null; find { use(stream, progress) } }, modifier = Modifier.fillMaxWidth().focusRing()) {
-                            Text(stream.title ?: stringResource(R.string.streams_number, i + 1))
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { choices = null }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_cancel)) } },
-        )
+        StreamChoice(streams, { choices = null }) { stream ->
+            choices = null
+            find(progress.episodeHref.orEmpty()) { use(stream, progress) }
+        }
     }
     failure?.let { FailureDialog(it, open) { failure = null } }
+}
+
+/** The banner when the show's page was open before, else its cover. */
+private fun ShowInfo.artwork() = anilistId?.let { Core.known<Media>("detail:$it") }?.bannerImage ?: image
+
+/** Its title, unless that only says which one it is. */
+private fun EpisodeLink.name() = title?.takeIf { !it.trim().matches(Regex("(?i)(episode|ep\\.?)?\\s*[0-9.]+")) }
+
+/** An episode on its way: the show and which one, until the player takes over. */
+@Composable
+private fun Starting(show: ShowInfo, episode: Int) = Box(Modifier.fillMaxSize(), Alignment.Center) {
+    if (isTv()) Backdrop(show.artwork(), 0.35f)
+    Column(Modifier.padding(32.dp), Arrangement.spacedBy(18.dp), Alignment.CenterHorizontally) {
+        Cover(show.image, null, Modifier.width(150.dp).aspectRatio(2f / 3f).clip(posterShape))
+        Text(show.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text(stringResource(R.string.episodes_number, episode.toString()), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** From the bottom on a phone, in reach of a thumb. A remote gets a panel, which keeps its focus in. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StreamChoice(streams: List<StreamResult>, dismiss: () -> Unit, choose: (StreamResult) -> Unit) {
+    val list = @Composable {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(streams) { i, stream ->
+                // "NERO - SUB (Fast, High quality)": what is in the brackets is the small print.
+                val label = stream.title ?: stringResource(R.string.streams_number, i + 1)
+                val name = label.substringBefore(" (")
+                val note = label.removePrefix(name).trim().removeSurrounding("(", ")")
+                Tile(name, { choose(stream) }, Modifier.startsFocused(i == 0 && isTv()), note = note.ifEmpty { null })
+            }
+        }
+    }
+    if (isTv()) {
+        SidePanel(stringResource(R.string.streams_choose), dismiss, list)
+        return
+    }
+    ModalBottomSheet(dismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.streams_choose), style = MaterialTheme.typography.titleLarge)
+            list()
+        }
+    }
 }
 
 /** What went wrong, and the way to a site's check when that's what is in the way. */
@@ -281,13 +359,13 @@ fun FailureDialog(error: Throwable, open: (Screen) -> Unit, dismiss: () -> Unit)
         text = { Text(errorMessage(error)) },
         confirmButton = {
             if (error is SiteCheck) {
-                TextButton(onClick = { open(Screen.SiteCheckPage(error.url)) }, modifier = Modifier.focusRing()) { Text(stringResource(R.string.check_open)) }
+                TextButton(onClick = { open(Screen.SiteCheckPage(error.url)) }, modifier = Modifier) { Text(stringResource(R.string.check_open)) }
             } else {
-                TextButton(onClick = dismiss, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_ok)) }
+                TextButton(onClick = dismiss, modifier = Modifier) { Text(stringResource(R.string.common_ok)) }
             }
         },
         dismissButton = if (error is SiteCheck) {
-            { TextButton(onClick = dismiss, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_cancel)) } }
+            { TextButton(onClick = dismiss, modifier = Modifier) { Text(stringResource(R.string.common_cancel)) } }
         } else null,
     )
 }

@@ -1,0 +1,116 @@
+package dev.shirox.android
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+// Material's buttons under their own names, which the app uses instead of Material's: on a phone they
+// give under a finger, and on a TV the one the remote is on turns white, which shows from the sofa.
+
+/** Anything a remote can press: [rest] until it's focused, then white with black on it. */
+@Composable
+fun TvSurface(onClick: () -> Unit, modifier: Modifier, rest: Color, shape: Shape, enabled: Boolean = true, ink: Color = Color.White, grow: Float = 1.05f, content: @Composable () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val pressed by source.collectIsPressedAsState()
+    val color by animateColorAsState(if (focused) Color.White else rest, tween(140), label = "surface")
+    val on by animateColorAsState(if (focused) Color.Black else ink, tween(140), label = "ink")
+    val scale by animateFloatAsState(if (pressed) 0.97f else if (focused) grow else 1f, tween(140), label = "grow")
+    // Only what is inside grows, so a list has no moving edges to follow.
+    Box(
+        modifier.clickable(source, indication = null, enabled = enabled, onClick = onClick).graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            alpha = if (enabled) 1f else 0.5f
+        }.background(color, shape),
+        propagateMinConstraints = true,
+    ) { CompositionLocalProvider(LocalContentColor provides on, content = content) }
+}
+
+@Composable
+private fun TvButton(onClick: () -> Unit, modifier: Modifier, enabled: Boolean, rest: Color, padding: PaddingValues, content: @Composable RowScope.() -> Unit) =
+    TvSurface(onClick, modifier.semantics { role = Role.Button }, rest, CircleShape, enabled) {
+        ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            Row(Modifier.heightIn(min = 42.dp).padding(padding), Arrangement.Center, Alignment.CenterVertically, content)
+        }
+    }
+
+private val tvPadding = PaddingValues(horizontal = 22.dp)
+
+@Composable
+fun Button(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, contentPadding: PaddingValues = ButtonDefaults.ContentPadding, content: @Composable RowScope.() -> Unit) =
+    if (isTv()) TvButton(onClick, modifier, enabled, Color.White.copy(alpha = 0.22f), tvPadding, content)
+    else androidx.compose.material3.Button(onClick, modifier.press(), enabled, contentPadding = contentPadding, content = content)
+
+@Composable
+fun OutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    if (isTv()) TvButton(onClick, modifier, enabled, Color.White.copy(alpha = 0.1f), tvPadding, content)
+    else androidx.compose.material3.OutlinedButton(onClick, modifier.press(), enabled, content = content)
+
+@Composable
+fun FilledTonalButton(onClick: () -> Unit, modifier: Modifier = Modifier, contentPadding: PaddingValues = ButtonDefaults.ContentPadding, content: @Composable RowScope.() -> Unit) =
+    if (isTv()) TvButton(onClick, modifier, true, Color.White.copy(alpha = 0.12f), contentPadding, content)
+    else androidx.compose.material3.FilledTonalButton(
+        onClick, modifier.press(), contentPadding = contentPadding,
+        colors = ButtonDefaults.filledTonalButtonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface), content = content,
+    )
+
+@Composable
+fun TextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    if (isTv()) TvButton(onClick, modifier, enabled, Color.White.copy(alpha = 0.1f), tvPadding, content)
+    else androidx.compose.material3.TextButton(onClick, modifier.press(), enabled, content = content)
+
+@Composable
+fun IconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    if (isTv()) TvSurface(onClick, modifier, Color.Transparent, CircleShape) { Box(Modifier.size(44.dp), Alignment.Center) { content() } }
+    else androidx.compose.material3.IconButton(onClick, modifier.press(), content = content)
+
+@Composable
+fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, leadingIcon: (@Composable () -> Unit)? = null) {
+    if (!isTv()) return androidx.compose.material3.FilterChip(selected, onClick, label, modifier.press(), leadingIcon = leadingIcon)
+    val chosen = selected
+    TvSurface(
+        onClick, modifier.semantics { this.selected = chosen }, Color.White.copy(alpha = if (chosen) 0.24f else 0.07f), CircleShape,
+        ink = if (chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            Row(Modifier.heightIn(min = 36.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                leadingIcon?.invoke()
+                label()
+            }
+        }
+    }
+}

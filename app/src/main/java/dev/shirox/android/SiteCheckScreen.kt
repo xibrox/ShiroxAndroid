@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,7 +42,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -64,7 +69,7 @@ fun SiteCheckScreen(url: String, done: () -> Unit) {
     val site = Uri.parse(url)
     val page = if (site.lastPathSegment?.substringAfterLast('.', "")?.lowercase() in media) "${site.scheme}://${site.host}/" else url
     var web by remember { mutableStateOf<WebView?>(null) }
-    Column(Modifier.systemBarsPadding()) {
+    Column(Modifier.systemBarsPadding().imePadding()) {
         Text(
             stringResource(if (isTv()) R.string.check_hint_tv else R.string.check_hint, site.host.orEmpty()),
             style = MaterialTheme.typography.bodyMedium,

@@ -35,6 +35,13 @@ Rust core in `../shirox-core` (the same core the Apple app can adopt through Uni
 - A manga is matched to AniList by its exact title, or linked by hand on its page, and finishing a
   chapter raises its progress there. It is never lowered, and a manga without a match isn't tracked.
   Read on its page goes on from there when that is further than what was read in the app.
+- Motion lives in `Motion.kt`: press effect, focus ring, placeholders, posters flying between screens (not on
+  TVs) and a remote's place being remembered. Android's "Remove animations" setting turns it all off.
+- TVs have their own Home, details page and side menu (`TvHome.kt`, `Tv.kt`); the other screens are shared. Use the
+  app's own `Button`, `FilterChip` and so on (`Buttons.kt`), not Material's: on a TV they light up under the remote.
+  Rows and grids keep the focused poster in one place (`Pinned`), so its title is never cut off.
+- The player's controls are the app's own (`PlayerControls.kt`), for remote and touch. Screenshots of a TV show
+  its video as black; `dumpsys SurfaceFlinger --latency` on the SurfaceView tells whether frames arrive.
 - Downloads: with Download switched on, choosing an episode or chapter keeps it on the device. Media3 runs
   one queue for both, in the background, and goes on where it stopped; an episode is kept in the best
   quality with its subtitles. All of it is in `no_backup/downloads`, which Android's backups leave out.

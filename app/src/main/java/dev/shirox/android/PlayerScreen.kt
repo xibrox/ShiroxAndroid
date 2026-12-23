@@ -2,21 +2,23 @@ package dev.shirox.android
 
 import android.app.Activity
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -29,20 +31,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import androidx.media3.ui.PlayerView
 import dev.shirox.core.LibraryException
 import dev.shirox.core.StreamResult
 import dev.shirox.core.WatchProgress
-import android.util.Log
-import android.view.FocusFinder
-import android.view.KeyEvent
-import android.view.View
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 
 /** What module sites expect to see, the same as the Rust core's module requests. */
@@ -63,7 +59,6 @@ private fun subtitleMime(url: String): String = when {
 fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String?, onFinished: () -> Unit) {
     val context = LocalContext.current
     val finished by rememberUpdatedState(onFinished)
-    val focus = remember { FocusRequester() }
     var view by remember { mutableStateOf<PlayerView?>(null) }
     val player = remember {
         val subtitles = stream.subtitleUrls().mapIndexed { i, url ->
@@ -100,6 +95,7 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
                         if (state == Player.STATE_ENDED && Settings.autoNextEpisode) finished()
                     }
 
+                    // Runs before the controls hear of it, so a second try never flashes an error.
                     override fun onPlayerError(error: PlaybackException) {
                         val unrecognized = generateSequence(error as Throwable) { it.cause }.any { it is UnrecognizedInputFormatException }
                         if (unrecognized && currentMediaItem?.localConfiguration?.mimeType != MimeTypes.APPLICATION_M3U8) {
@@ -154,42 +150,21 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
         }
     }
 
-    AndroidView(
-        factory = {
-            PlayerView(it).apply {
-                view = this
-                this.player = player
-                setShowSubtitleButton(true)
-                isFocusable = true
-                // Hiding the controls drops the focused button, and focus would fall back to the
-                // Compose root where remote keys reach nothing; keep it on the player.
-                setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-                    if (visibility != android.view.View.VISIBLE) requestFocus()
-                })
-            }
-        },
-        modifier = Modifier.fillMaxSize().background(Color.Black).focusRequester(focus)
-            // Compose moves focus on arrow keys before the view sees them, so the time bar never
-            // scrubbed and Pause never reached +15 s. Hand every key to the player, and only when
-            // it leaves an arrow unused, move focus among its own controls.
-            .onPreviewKeyEvent { key ->
-                val player = view ?: return@onPreviewKeyEvent false
-                val event = key.nativeKeyEvent
-                if (event.keyCode == KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
-                if (player.dispatchKeyEvent(event)) return@onPreviewKeyEvent true
-                val direction = when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
-                    KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
-                    KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
-                    else -> return@onPreviewKeyEvent false
+    val state = remember { PlayerState(player).also { player.addListener(it.listener) } }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = {
+                PlayerView(it).apply {
+                    view = this
+                    this.player = player
+                    // Only the picture and the subtitles; the controls are the app's own.
+                    useController = false
                 }
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    FocusFinder.getInstance().findNextFocus(player, player.findFocus(), direction)?.requestFocus(direction)
-                }
-                true
             },
-    )
-    // A TV remote's keys reach the player only once Compose moves focus into its view.
-    LaunchedEffect(Unit) { focus.requestFocus() }
+            modifier = Modifier.fillMaxSize(),
+        )
+        // At the last episode there is nothing to go on to.
+        val more = progress.totalEpisodes?.let { progress.episodeNumber < it } != false
+        PlayerControls(state, progress.mediaTitle, stringResource(R.string.episodes_number, progress.episodeNumber.toString()), finished.takeIf { more })
+    }
 }

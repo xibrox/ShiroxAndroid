@@ -7,9 +7,9 @@ import dev.shirox.core.ModuleManifest
 import dev.shirox.core.ModuleRunner
 import dev.shirox.core.moduleDownload
 import dev.shirox.core.moduleParseManifest
-import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
+import org.json.JSONObject
 
 /** An installed module: where its manifest came from, the manifest, and its script. */
 data class InstalledModule(val id: String, val jsonUrl: String, val manifest: ModuleManifest, val script: String) {

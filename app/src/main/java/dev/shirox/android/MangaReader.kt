@@ -6,6 +6,11 @@ import android.util.Log
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -25,21 +30,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +51,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -58,6 +63,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -364,7 +370,7 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
                 if (following == null) {
                     Text(stringResource(R.string.manga_caught_up), color = Color.White)
                 } else {
-                    Button(onClick = { next(following) }, modifier = Modifier.focusRequester(button).focusRing()) {
+                    Button(onClick = { next(following) }, modifier = Modifier.focusRequester(button)) {
                         Text(stringResource(R.string.manga_next, following.name()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -425,7 +431,7 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
                 }
             }
         }
-        if (info) {
+        AnimatedVisibility(info, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
             val page by remember { derivedStateOf { (current() + 1).coerceAtMost(pages.size) } }
             Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.8f)).systemBarsPadding().padding(16.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -437,7 +443,7 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
                         val chosen = Settings.readingMode == each
                         FilterChip(
                             chosen, { read(each) }, { Text(stringResource(each.label)) },
-                            (if (chosen) Modifier.focusRequester(mode) else Modifier).focusRing(RoundedCornerShape(8.dp)),
+                            (if (chosen) Modifier.focusRequester(mode) else Modifier),
                         )
                     }
                 }

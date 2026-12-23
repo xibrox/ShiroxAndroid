@@ -1,29 +1,37 @@
 package dev.shirox.android
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -37,6 +45,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ModulesScreen() {
     var modules by remember { mutableStateOf(Modules.list()) }
+    var removing by remember { mutableStateOf<InstalledModule?>(null) }
     var url by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
@@ -44,12 +53,19 @@ fun ModulesScreen() {
     var updating by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<Modules.UpdateResult?>(null) }
 
-    Column(Modifier.systemBarsPadding().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.modules_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+    Column(Modifier.systemBarsPadding().padding(top = if (isTv()) 24.dp else 0.dp).edges()) {
+        removing?.let { m ->
+            RemoveDialog(stringResource(R.string.modules_remove_ask, m.manifest.sourceName), stringResource(R.string.modules_remove_ask_note), { removing = null }) {
+                Modules.remove(m.id)
+                modules = Modules.list()
+            }
+        }
+        Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            BackButton()
+            Text(stringResource(R.string.modules_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             OutlinedButton(
                 enabled = modules.isNotEmpty() && !updating,
-                modifier = Modifier.focusRing(),
+                modifier = Modifier,
                 onClick = {
                     updating = true
                     updateResult = null
@@ -72,17 +88,17 @@ fun ModulesScreen() {
             Text(lines.joinToString("\n"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         }
         Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            TvTyping(url, stringResource(R.string.modules_url_placeholder), Icons.Filled.Add, Modifier.weight(1f)) { typing, _ -> OutlinedTextField(
                 value = url,
                 onValueChange = { url = it },
                 placeholder = { Text(stringResource(R.string.modules_url_placeholder)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.weight(1f),
-            )
+                modifier = typing,
+            ) }
             Button(
                 enabled = url.isNotBlank() && !adding,
-                modifier = Modifier.padding(start = 12.dp).focusRing(),
+                modifier = Modifier.padding(start = 12.dp),
                 onClick = {
                     adding = true
                     failure = null
@@ -110,16 +126,21 @@ fun ModulesScreen() {
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(modules, key = { it.id }) { m ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(m.manifest.iconUrl, contentDescription = null, modifier = Modifier.size(40.dp))
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Row(
+                    Modifier.animateItem().fillMaxWidth().clip(tileShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), Alignment.Center) {
+                        // Stands in for an icon that doesn't load.
+                        Text(m.manifest.sourceName.take(1), style = MaterialTheme.typography.titleMedium)
+                        AsyncImage(m.manifest.iconUrl, null, Modifier.fillMaxSize())
+                    }
+                    Column(Modifier.weight(1f)) {
                         Text(m.manifest.sourceName, style = MaterialTheme.typography.titleMedium)
                         val facts = listOfNotNull(m.manifest.version, m.manifest.language, m.manifest.quality)
                         Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    OutlinedButton(onClick = { Modules.remove(m.id); modules = Modules.list() }, modifier = Modifier.focusRing()) {
-                        Text(stringResource(R.string.modules_remove))
-                    }
+                    IconButton({ removing = m }, Modifier) { Icon(Icons.Filled.Delete, stringResource(R.string.modules_remove)) }
                 }
             }
         }

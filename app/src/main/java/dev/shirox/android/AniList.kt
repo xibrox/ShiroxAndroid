@@ -3,20 +3,26 @@ package dev.shirox.android
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
-import android.util.Log
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.KeyEvent
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,18 +35,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import dev.shirox.core.AniListException
 import dev.shirox.core.LibraryException
 import dev.shirox.core.ListEntry
@@ -55,6 +60,7 @@ import dev.shirox.core.anilistDisplayTitle
 import dev.shirox.core.anilistLoginUrl
 import dev.shirox.core.anilistSameTitle
 import dev.shirox.core.anilistTokenFromCallback
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,7 +68,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 
 /** The AniList sign-in, kept in a file Android leaves out of its cloud backups. */
 object Account {
@@ -382,7 +387,7 @@ fun AniListLoginScreen(done: () -> Unit) {
                 web = this
             }
         },
-        modifier = Modifier.fillMaxSize().systemBarsPadding().focusRequester(focus),
+        modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding().focusRequester(focus),
     )
     drop.address?.let { address ->
         Box(Modifier.fillMaxSize().systemBarsPadding(), Alignment.TopCenter) {

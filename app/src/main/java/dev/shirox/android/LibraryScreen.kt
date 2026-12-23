@@ -1,22 +1,16 @@
 package dev.shirox.android
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,7 +18,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -60,12 +53,9 @@ fun LibraryScreen(open: (Screen) -> Unit) {
     val list by load(Account.listKey(manga)) { Account.list(manga) }
     var chosen by rememberSaveable { mutableStateOf(ListStatus.CURRENT) }
     Column(Modifier.systemBarsPadding()) {
-        Row(Modifier.padding(start = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
-            for ((label, isManga) in listOf(R.string.search_anime to false, R.string.search_manga to true)) {
-                FilterChip(manga == isManga, { manga = isManga }, { Text(stringResource(label)) }, Modifier.focusRing(RoundedCornerShape(8.dp)))
-            }
-        }
-        LoadView(list) { entries -> Entries(entries, manga, chosen, { chosen = it }, open) }
+        TopBar(stringResource(R.string.library_title), back = false)
+        KindChips(manga) { manga = it }
+        LoadView(list, { PosterBones() }) { entries -> Entries(entries, manga, chosen, { chosen = it }, open) }
     }
 }
 
@@ -73,41 +63,36 @@ fun LibraryScreen(open: (Screen) -> Unit) {
 private fun Entries(entries: List<ListEntry>, manga: Boolean, chosen: ListStatus, choose: (ListStatus) -> Unit, open: (Screen) -> Unit) {
     val statuses = statusNames.keys.filter { s -> entries.any { it.status == s } }
     if (statuses.isEmpty()) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) { Text(stringResource(if (manga) R.string.library_empty_manga else R.string.library_empty)) }
+        EmptyView(Icons.AutoMirrored.Filled.List, stringResource(if (manga) R.string.library_empty_manga else R.string.library_empty))
         return
     }
     val status = chosen.takeIf { it in statuses } ?: statuses.first()
     Column {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).edges(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             statuses.forEach { s ->
                 FilterChip(
                     selected = s == status,
                     onClick = { choose(s) },
-                    label = { Text(stringResource(statusName(s, manga))) },
-                    modifier = Modifier.focusRing(RoundedCornerShape(8.dp)),
+                    label = { Text(stringResource(R.string.library_count, stringResource(statusName(s, manga)), entries.count { it.status == s })) },
+                    modifier = Modifier,
                 )
             }
         }
-        // Each list and status scrolls on its own, so switching starts at the top.
-        val grid = key(manga, status) { rememberLazyGridState() }
-        LazyVerticalGrid(
-            state = grid,
-            columns = GridCells.Adaptive(120.dp),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(entries.filter { it.status == status }, key = { it.media.id }) { entry ->
-                val media = entry.media
-                Column {
-                    MediaCard(media.title.display(), media.coverExtraLarge ?: media.coverLarge, {
-                        open(if (manga) mangaOf(media) ?: Screen.FindManga(media) else Screen.Detail(media.id))
-                    })
-                    Text(
-                        progressLabel(entry.progress, if (manga) media.chapters else media.episodes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
+        Crossfade(status, label = "status") { shown ->
+            // Each list and status scrolls on its own, so switching starts at the top.
+            val grid = key(manga, shown) { rememberLazyGridState() }
+            PosterGrid(grid) {
+                itemsIndexed(entries.filter { it.status == shown }, key = { _, entry -> entry.media.id }) { i, entry ->
+                    val media = entry.media
+                    val title = media.title.display()
+                    val cover = media.coverExtraLarge ?: media.coverLarge
+                    val total = if (manga) media.chapters else media.episodes
+                    val hero = "library:$shown:${media.id}"
+                    MediaCard(
+                        title, cover, { open(if (manga) mangaOf(media) ?: Screen.FindManga(media) else Screen.Detail(media.id, title, cover, hero)) },
+                        Modifier.appear(i), hero, first = i == 0,
+                        note = progressLabel(entry.progress, total),
+                        progress = total?.takeIf { it > 0 && entry.progress > 0 && shown != ListStatus.COMPLETED }?.let { entry.progress.toFloat() / it },
                     )
                 }
             }

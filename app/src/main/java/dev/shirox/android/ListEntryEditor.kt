@@ -1,5 +1,6 @@
 package dev.shirox.android
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -7,21 +8,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,15 +50,15 @@ fun listEntry(mediaId: Long): Load<ListState> {
 
 /** Shows [entry] and opens its editor. [total] is how many episodes or chapters there are, if known. */
 @Composable
-fun ListEntryButton(entry: Load<ListState>, mediaId: Long, title: String, total: Int?, manga: Boolean) {
+fun ListEntryButton(entry: Load<ListState>, mediaId: Long, title: String, total: Int?, manga: Boolean, modifier: Modifier = Modifier) {
     var editing by remember { mutableStateOf(false) }
     when (entry) {
-        Load.Loading -> OutlinedButton(onClick = {}, enabled = false) { Text(stringResource(R.string.list_loading)) }
+        Load.Loading -> OutlinedButton(onClick = {}, enabled = false, modifier = modifier) { Text(stringResource(R.string.list_loading)) }
         // Not shown as "Add to List": saving over an entry that couldn't be read would lose it.
-        is Load.Failed -> OutlinedButton(onClick = entry.retry, modifier = Modifier.focusRing()) { Text(stringResource(R.string.list_failed)) }
+        is Load.Failed -> OutlinedButton(onClick = entry.retry, modifier = modifier) { Text(stringResource(R.string.list_failed)) }
         is Load.Ready -> {
             val state = entry.value
-            OutlinedButton(onClick = { editing = true }, modifier = Modifier.focusRing()) {
+            OutlinedButton(onClick = { editing = true }, modifier = modifier) {
                 val status = state.status
                 Text(
                     when {
@@ -77,7 +76,7 @@ fun ListEntryButton(entry: Load<ListState>, mediaId: Long, title: String, total:
 @Composable
 private fun StepButton(label: String, step: () -> Unit) {
     // Narrower than usual, so four of them fit next to the number.
-    FilledTonalButton(onClick = step, modifier = Modifier.focusRing(), contentPadding = PaddingValues(horizontal = 12.dp)) { Text(label, maxLines = 1) }
+    FilledTonalButton(onClick = step, modifier = Modifier, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(label, maxLines = 1) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -124,11 +123,11 @@ private fun ListEntryEditor(mediaId: Long, title: String, total: Int?, manga: Bo
                             selected = s == status,
                             onClick = { status = s },
                             label = { Text(stringResource(statusName(s, manga))) },
-                            modifier = Modifier.focusRing(RoundedCornerShape(8.dp)),
+                            modifier = Modifier,
                         )
                     }
                 }
-                if (status != ListStatus.COMPLETED) {
+                AnimatedVisibility(status != ListStatus.COMPLETED) {
                     Row(
                         Modifier.padding(top = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -149,7 +148,7 @@ private fun ListEntryEditor(mediaId: Long, title: String, total: Int?, manga: Bo
                 failure?.let { Text(errorMessage(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
             }
         },
-        confirmButton = { TextButton(onClick = { save() }, enabled = !saving, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_save)) } },
-        dismissButton = { TextButton(onClick = close, enabled = !saving, modifier = Modifier.focusRing()) { Text(stringResource(R.string.common_cancel)) } },
+        confirmButton = { TextButton(onClick = { save() }, enabled = !saving, modifier = Modifier) { if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.common_save)) } },
+        dismissButton = { TextButton(onClick = close, enabled = !saving, modifier = Modifier) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
