@@ -12,13 +12,16 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
@@ -394,13 +398,21 @@ fun AniListLoginScreen(done: () -> Unit) {
         modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding().focusRequester(focus),
     )
     drop.address?.let { address ->
-        Box(Modifier.fillMaxSize().systemBarsPadding(), Alignment.TopCenter) {
-            Text(
-                stringResource(R.string.anilist_link_drop_hint, address),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-                modifier = Modifier.background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(8.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+        val tv = isTv()
+        // Beside AniList's form on a TV, where there is room; over it on a phone, which needs no code.
+        Box(Modifier.fillMaxSize().systemBarsPadding().padding(if (tv) 32.dp else 0.dp), if (tv) Alignment.CenterEnd else Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = if (tv) 200.dp else Dp.Unspecified).background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 16.dp, vertical = if (tv) 16.dp else 8.dp),
+                Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
+            ) {
+                if (tv) QrCode(address, 148.dp)
+                Text(
+                    stringResource(if (tv) R.string.anilist_link_drop_hint_tv else R.string.anilist_link_drop_hint, address),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                )
+            }
         }
     }
     // A TV remote reaches the page only once Compose moves focus into it.

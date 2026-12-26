@@ -40,7 +40,7 @@
     <string name="modules_paste_note">Adds a module from the link you copied.</string>
     <string name="modules_paste_note_tv">From the link you copied, or sent from your phone.</string>
     <string name="modules_paste_empty">No link is copied. Copy the module\'s JSON link, then paste again.</string>
-    <string name="modules_paste_phone">On a phone on this Wi-Fi, open %1$s and paste the module\'s link there.</string>
+    <string name="modules_paste_phone">Scan the code with a phone on this Wi-Fi and paste the module\'s link there. Or open %1$s on the phone.</string>
     <string name="modules_paste_got">Got the link. Press Add to install the module.</string>
     <string name="modules_paste_added">The module is added.</string>
     <string name="modules_drop_note">Paste the module\'s JSON link. It appears on the TV, where you add it.</string>
@@ -123,6 +123,8 @@
     <string name="anilist_refused">AniList refused the sign-in. Sign in again in Settings.</string>
     <string name="anilist_update_failed">Couldn\'t update AniList.</string>
     <string name="anilist_link_drop_hint">Got a link by email? On a phone on this Wi-Fi, open %1$s and paste it there.</string>
+    <string name="anilist_link_drop_hint_tv">Got a link by email? Scan this with a phone on the same Wi-Fi and paste it there. Or open %1$s.</string>
+    <string name="link_drop_qr">Code for your phone\'s camera</string>
     <string name="link_drop_title">Send a link to the TV</string>
     <string name="link_drop_note">Paste the link from AniList\'s email. The TV opens it on its sign-in page.</string>
     <string name="link_drop_send">Send</string>

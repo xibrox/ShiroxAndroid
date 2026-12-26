@@ -2,7 +2,26 @@ package dev.shirox.android
 
 import android.net.Uri
 import android.util.Log
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.common.BitMatrix
+import com.google.zxing.qrcode.QRCodeWriter
 import java.io.Closeable
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -92,5 +111,22 @@ class LinkDrop(private val page: (message: String?) -> String, private val accep
             .flatMap { it.inetAddresses.toList() }
             .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
             ?.hostAddress
+    }
+}
+
+/** [text] as a QR code, one cell per dot, with the four cells of white around it that readers want. */
+internal fun qrCells(text: String): BitMatrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 4))
+
+/** A code a phone's camera opens [link] from. Black on white in any theme: some cameras read nothing else. */
+@Composable
+fun QrCode(link: String, size: Dp, modifier: Modifier = Modifier) {
+    val cells = remember(link) { qrCells(link) }
+    val label = stringResource(R.string.link_drop_qr)
+    Canvas(modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Color.White).semantics { contentDescription = label }) {
+        val cell = this.size.width / cells.width
+        for (y in 0 until cells.height) for (x in 0 until cells.width) {
+            // A hair over a cell, so no white lines show between them.
+            if (cells[x, y]) drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
+        }
     }
 }

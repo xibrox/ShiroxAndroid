@@ -88,6 +88,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
     // Scripts in every frame of a hidden page, and muting it, for modules' networkFetch.
     implementation("androidx.webkit:webkit:1.12.1")
+    // QR codes for the TV's link drop.
+    implementation("com.google.zxing:core:3.5.3")
     // The generated UniFFI bindings call into libshirox_core.so through JNA.
     implementation("net.java.dev.jna:jna:5.15.0@aar")
     // The desktop JNA jar carries the Mac dispatch library the unit tests load the core with.

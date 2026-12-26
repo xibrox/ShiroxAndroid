@@ -84,15 +84,17 @@ fun ModulesScreen(paste: Boolean = false) {
         }
     }
 
-    fun paste() {
-        // Little gets copied on a TV itself, so a phone can send one, or another than what is copied there.
-        if (tv && drop == null) {
-            try {
-                drop = LinkDrop({ linkDropPage(context, it, R.string.modules_drop_note, R.string.modules_drop_refused) }, ::isWebLink) { scope.launch { got(it) } }
-            } catch (e: IOException) {
-                Log.w("Shirox", "No link drop", e)
-            }
+    // Little gets copied on a TV itself, so a phone can send a link, or another than what is copied there.
+    LaunchedEffect(Unit) {
+        if (!tv) return@LaunchedEffect
+        try {
+            drop = LinkDrop({ linkDropPage(context, it, R.string.modules_drop_note, R.string.modules_drop_refused) }, ::isWebLink) { scope.launch { got(it) } }
+        } catch (e: IOException) {
+            Log.w("Shirox", "No link drop", e)
         }
+    }
+
+    fun paste() {
         val copied = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
             ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
         if (isWebLink(copied)) got(copied)
@@ -177,7 +179,12 @@ fun ModulesScreen(paste: Boolean = false) {
                 if (adding) CircularProgressIndicator(Modifier.size(18.dp)) else Text(stringResource(R.string.modules_add))
             }
         }
-        drop?.address?.let { Text(stringResource(R.string.modules_paste_phone, it), Modifier.padding(bottom = 12.dp)) }
+        drop?.address?.let {
+            Row(Modifier.padding(bottom = 16.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
+                QrCode(it, 132.dp)
+                Text(stringResource(R.string.modules_paste_phone, it), Modifier.weight(1f))
+            }
+        }
         pasted?.let { Text(it, Modifier.padding(bottom = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
         failure?.let { Text(errorMessage(it), Modifier.padding(bottom = 12.dp), MaterialTheme.colorScheme.error) }
         if (modules.isEmpty()) {
