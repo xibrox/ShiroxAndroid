@@ -69,7 +69,7 @@ val LocalSpot = compositionLocalOf<(Spot) -> Unit> { {} }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TvHome(open: (Screen) -> Unit) {
-    val state by load("home") { Core.anilist.homeFeed() }
+    val state by load("home", keepTrying = true) { Core.anilist.homeFeed() }
     val home = (state as? Load.Ready)?.value
     var focused by remember { mutableStateOf<Spot?>(null) }
     // Read again each time Home comes back, so the first row is known before anything is drawn.

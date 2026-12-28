@@ -112,6 +112,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withStarted
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -127,6 +129,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** The shared Rust core, and an in-memory cache so going Back doesn't refetch from AniList. */
@@ -166,22 +169,35 @@ sealed interface Load<out T> {
     data class Ready<T>(val value: T) : Load<T>
 }
 
-/** Runs [fetch] off the main thread through [Core.cached], again whenever [key] changes or on retry. */
+/**
+ * Runs [fetch] off the main thread through [Core.cached], again whenever [key] changes or on retry.
+ * With [keepTrying] a failure is tried again by itself while the app is open, waiting up to half a minute between tries.
+ */
 // Lint misses the assignments below, which happen on every path.
 @SuppressLint("ProduceStateDoesNotAssignValue")
 @Composable
-fun <T : Any> load(key: String, fetch: () -> T): State<Load<T>> {
+fun <T : Any> load(key: String, keepTrying: Boolean = false, fetch: () -> T): State<Load<T>> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var attempt by remember(key) { mutableIntStateOf(0) }
     fun known(): Load<T> = Core.known<T>(key)?.let { Load.Ready(it) } ?: Load.Loading
     return produceState(remember(key) { known() }, key, attempt) {
         value = known()
-        try {
-            value = Load.Ready(Core.cached(key, fetch))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            value = Load.Failed(e) { attempt++ }
-        }
+        var wait = 2000L
+        do {
+            try {
+                value = Load.Ready(Core.cached(key, fetch))
+                return@produceState
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                value = Load.Failed(e) { attempt++ }
+            }
+            if (keepTrying) {
+                delay(wait)
+                lifecycle.withStarted {}
+                wait = (wait * 2).coerceAtMost(30_000)
+            }
+        } while (keepTrying)
     }
 }
 

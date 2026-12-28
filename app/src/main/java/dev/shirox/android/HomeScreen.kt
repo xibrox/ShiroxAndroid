@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun HomeScreen(open: (Screen) -> Unit) {
     if (isTv()) return TvHome(open)
-    val state by load("home") { Core.anilist.homeFeed() }
+    val state by load("home", keepTrying = true) { Core.anilist.homeFeed() }
     var fresh by remember { mutableStateOf<HomeFeed?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
