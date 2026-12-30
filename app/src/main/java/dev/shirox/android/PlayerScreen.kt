@@ -94,7 +94,7 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
     LaunchedEffect(Unit) {
         val streamed = MediaItem.Builder()
             .setUri(stream.url)
-            .apply { if (stream.url.contains("m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
+            .apply { if (stream.url.contains("m3u8", ignoreCase = true) || stream.url.startsWith("data:application/vnd.apple.mpegurl", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8) }
         val item = (download?.let { Downloads.mediaItem(it) } ?: streamed).setSubtitleConfigurations(subtitleFiles(stream, data)).build()
         // Within the last 30 s counts as finished, so starting over beats resuming at the credits.
         val resumeAt = progress.watchedSeconds.takeIf { it > 5 && (progress.totalSeconds <= 0 || it < progress.totalSeconds - 30) }

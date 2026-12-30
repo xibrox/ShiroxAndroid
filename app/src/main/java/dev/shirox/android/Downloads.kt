@@ -18,6 +18,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.DefaultDatabaseProvider
+import androidx.media3.datasource.DataSchemeDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceInputStream
 import androidx.media3.datasource.DataSpec
@@ -127,10 +128,31 @@ fun StreamResult.subtitleUrls() = (listOfNotNull(subtitle) + subtitles.map { it.
 fun httpFor(stream: StreamResult) = httpFor(stream.headers + stream.subtitleHeaders)
 
 @OptIn(UnstableApi::class)
-private fun httpFor(headers: Map<String, String>) = DefaultHttpDataSource.Factory()
-    .setUserAgent(headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: USER_AGENT)
-    .setDefaultRequestProperties(headers)
-    .setAllowCrossProtocolRedirects(true)
+private fun httpFor(headers: Map<String, String>): DataSource.Factory {
+    val http = DefaultHttpDataSource.Factory()
+        .setUserAgent(headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: USER_AGENT)
+        .setDefaultRequestProperties(headers)
+        .setAllowCrossProtocolRedirects(true)
+    // Some modules write the playlist themselves and give it as a data: link.
+    return DataSource.Factory { DataOrHttp(http.createDataSource()) }
+}
+
+/** Opens data: links itself and leaves the rest to [http]. Not Media3's own, which would let a module open the app's files too. */
+@OptIn(UnstableApi::class)
+private class DataOrHttp(private val http: DataSource) : DataSource by http {
+    private val inline = DataSchemeDataSource()
+    private var current = http
+
+    override fun open(spec: DataSpec): Long {
+        current = if (spec.uri.scheme.equals("data", ignoreCase = true)) inline else http
+        return current.open(spec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int) = current.read(buffer, offset, length)
+    override fun getUri(): Uri? = current.uri
+    override fun getResponseHeaders(): Map<String, List<String>> = current.responseHeaders
+    override fun close() = current.close()
+}
 
 /** The device is nearly full: a download stops before it takes the last of the space. */
 class NoRoom : RuntimeException()
