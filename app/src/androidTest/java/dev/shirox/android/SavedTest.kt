@@ -16,7 +16,7 @@ class SavedTest {
     @Test
     fun aDownloadKnowsWhatItIsOf() {
         val stream = StreamResult("Dub", "https://a/v", mapOf("Referer" to "https://a/"), "https://a/1.vtt", mapOf("X" to "y"), listOf(SubtitleTrack(null, "https://a/2.vtt", emptyMap())), null)
-        val progress = WatchProgress("k", "T", null, 7, "m", "/d", 3, "/e", "Dub", 0.0, 0.0, null, true, 0)
+        val progress = WatchProgress("k", "T", null, 7, "m", "/d", 3, false, "/e", "Dub", 0.0, 0.0, null, true, 0)
         val chapter = MangaChapter("/c", 12.5, "12.5", null)
         val all = listOf(
             Saved.Episode(stream, progress),

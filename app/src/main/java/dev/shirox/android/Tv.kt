@@ -96,26 +96,36 @@ object Still : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
 
-/** The artwork behind a TV screen, melting into the black on the left and below, or [wide] across all of it. It changes only once the next one is there. */
+/**
+ * The artwork behind a TV screen, all of it, darker where words and rows are. Without a wide picture the
+ * poster stands on the right, melting into the black. It changes only once the next one is there.
+ */
 @Composable
-fun Backdrop(url: String?, dim: Float = 1f, wide: Boolean = false) {
+fun Backdrop(spot: Spot?, dim: Float = 1f) {
     val context = LocalContext.current
-    var ready by remember { mutableStateOf<String?>(null) }
-    fun picture(url: String) = ImageRequest.Builder(context).data(url).memoryCacheKey("$url#backdrop$wide").size(if (wide) 1920 else 1344, if (wide) 900 else 760).build()
-    LaunchedEffect(url) {
-        if (url == null) return@LaunchedEffect
-        context.imageLoader.execute(picture(url))
-        ready = url
+    val wide = spot?.picture != null
+    val wanted = (spot?.picture ?: spot?.poster)?.let { it to wide }
+    var ready by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    // Half the width of a 4K TV's screen, which is what apps draw at: more would only cost memory.
+    fun picture(of: Pair<String, Boolean>) = ImageRequest.Builder(context).data(of.first).memoryCacheKey("${of.first}#backdrop").size(if (of.second) 1920 else 1344, if (of.second) 1080 else 760).build()
+    LaunchedEffect(wanted) {
+        if (wanted == null) return@LaunchedEffect
+        context.imageLoader.execute(picture(wanted))
+        ready = wanted
     }
     val strength by animateFloatAsState(dim, tween(400), label = "dim")
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(if (wide) 1f else 0.7f).height(if (wide) 450.dp else 380.dp)) {
-            Crossfade(ready, Modifier.graphicsLayer { alpha = strength }, tween(500), label = "backdrop") { shown ->
-                if (shown != null) AsyncImage(remember(shown) { picture(shown) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Crossfade(ready, Modifier.fillMaxSize().graphicsLayer { alpha = strength }, tween(500), label = "backdrop") { shown ->
+            if (shown == null) return@Crossfade
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.align(Alignment.TopEnd).then(if (shown.second) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.7f).height(380.dp))) {
+                    AsyncImage(remember(shown) { picture(shown) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    if (!shown.second) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, 0.55f to Color.Transparent)).background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black)))
+                }
             }
-            Box(Modifier.fillMaxSize().background(if (wide) Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.65f to Color.Transparent) else Brush.horizontalGradient(0f to Color.Black, 0.55f to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.2f), 0.4f to Color.Transparent, 1f to Color.Black)))
         }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.85f), 0.35f to Color.Black.copy(alpha = 0.5f), 0.75f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.3f to Color.Transparent, 0.95f to Color.Black)))
     }
 }
 

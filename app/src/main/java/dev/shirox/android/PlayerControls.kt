@@ -502,7 +502,8 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, next: (()
                             Text(stringResource(R.string.player_next), Modifier.padding(start = 6.dp))
                         }
                     }
-                    if (state.segments.isEmpty()) PlayerButton({ state.skip(OPENING * 1000L) }) { Text(stringResource(R.string.player_skip_opening, OPENING)) }
+                    // A movie, the one without an episode, has no opening.
+                    if (state.segments.isEmpty() && episode.isNotEmpty()) PlayerButton({ state.skip(OPENING * 1000L) }) { Text(stringResource(R.string.player_skip_opening, OPENING)) }
                     for (each in Panel.entries) if (if (each == Panel.STYLE) choices(Panel.SUBTITLES, state).isNotEmpty() else choices(each, state).size > 1) PlayerButton({ panel = each }) { Text(stringResource(each.label)) }
                 }
             }

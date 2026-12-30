@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -283,8 +284,18 @@ private const val FOCUSED_POINT = """(function (e) {
   return { x: x, y: r.top + r.height / 2, vw: window.innerWidth };
 })(document.activeElement)"""
 
-/** The page a phone sees at the TV's link drop address. */
-fun linkDropPage(context: Context, message: String?, note: Int, refused: Int): String {
+/**
+ * A second AniList client, whose sign-in ends on AniList's own page with a code to copy, so a phone can do
+ * all of it and send the TV the code. The usual one ends at a shirox: address, which only the app itself
+ * can open. Until there is one, the TV's sign-in page is the only way.
+ */
+private const val PHONE_CLIENT_ID = ""
+
+/** The code AniList shows is the token itself: three parts in Base64. */
+private val tokenShape = Regex("[\\w-]+\\.[\\w-]+\\.[\\w-]+")
+
+/** The page a phone sees at the TV's link drop address. [lead] goes before the form, as HTML. */
+fun linkDropPage(context: Context, message: String?, note: Int, refused: Int, lead: String = ""): String {
     fun text(id: Int) = android.text.Html.escapeHtml(context.getString(id))
     val result = when (message) {
         LinkDrop.SENT -> text(R.string.link_drop_sent)
@@ -293,7 +304,7 @@ fun linkDropPage(context: Context, message: String?, note: Int, refused: Int): S
     }
     return """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shirox</title></head><body style="font-family:sans-serif;max-width:32em;margin:2em auto;padding:0 1em;background:#111;color:#eee">
-<h2>${text(R.string.link_drop_title)}</h2><p>${text(note)}</p>
+<h2>${text(R.string.link_drop_title)}</h2>$lead<p>${text(note)}</p>
 <form method="post"><textarea name="link" rows="5" style="width:100%;font-size:16px"></textarea>
 <p><button style="font-size:18px;padding:.5em 1.5em">${text(R.string.link_drop_send)}</button></p></form>
 <p><b>$result</b></p></body></html>"""
@@ -309,10 +320,18 @@ fun AniListLoginScreen(done: () -> Unit) {
     var failure by remember { mutableStateOf<Throwable?>(null) }
     val focus = remember { FocusRequester() }
     var web by remember { mutableStateOf<WebView?>(null) }
+    // Anyone on the Wi-Fi can send one, so whose it is gets asked before it's used.
+    var received by remember { mutableStateOf<String?>(null) }
+    var sender by remember { mutableStateOf<Pair<String, String>?>(null) }
     val context = LocalContext.current
     val drop = remember {
-        LinkDrop({ linkDropPage(context, it, R.string.link_drop_note, R.string.link_drop_not_anilist) }, LinkDrop::isAniListLink) { link ->
-            Handler(Looper.getMainLooper()).post { web?.loadUrl(link) }
+        val byPhone = PHONE_CLIENT_ID.isNotEmpty()
+        val lead = if (!byPhone) "" else {
+            val label = android.text.Html.escapeHtml(context.getString(R.string.link_drop_open_anilist))
+            """<p><a style="font-size:18px;color:#6cf" target="_blank" href="https://anilist.co/api/v2/oauth/authorize?client_id=$PHONE_CLIENT_ID&amp;response_type=token">$label</a></p>"""
+        }
+        LinkDrop({ linkDropPage(context, it, if (byPhone) R.string.link_drop_note_code else R.string.link_drop_note, R.string.link_drop_not_anilist, lead) }, { LinkDrop.isAniListLink(it) || tokenShape.matches(it) }) { link ->
+            Handler(Looper.getMainLooper()).post { if (tokenShape.matches(link)) received = link else web?.loadUrl(link) }
         }
     }
     DisposableEffect(drop) { onDispose { drop.close() } }
@@ -332,6 +351,34 @@ fun AniListLoginScreen(done: () -> Unit) {
                 checking = false
             }
         }
+    }
+
+    LaunchedEffect(received) {
+        val token = received ?: return@LaunchedEffect
+        received = null
+        checking = true
+        try {
+            sender = token to withContext(Dispatchers.IO) { Core.anilist.viewer(token) }.name
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failure = e
+        } finally {
+            checking = false
+        }
+    }
+    sender?.let { (token, name) ->
+        AlertDialog(
+            onDismissRequest = { sender = null },
+            title = { Text(stringResource(R.string.anilist_sign_in_as, name)) },
+            confirmButton = {
+                TextButton({
+                    Account.signIn(token, name)
+                    finish()
+                }, Modifier) { Text(stringResource(R.string.settings_anilist_sign_in)) }
+            },
+            dismissButton = { TextButton({ sender = null }, Modifier) { Text(stringResource(R.string.common_cancel)) } },
+        )
     }
 
     AndroidView(
@@ -408,7 +455,7 @@ fun AniListLoginScreen(done: () -> Unit) {
             ) {
                 if (tv) QrCode(address, 148.dp)
                 Text(
-                    stringResource(if (tv) R.string.anilist_link_drop_hint_tv else R.string.anilist_link_drop_hint, address),
+                    stringResource(if (tv) (if (PHONE_CLIENT_ID.isEmpty()) R.string.anilist_link_drop_hint_tv else R.string.anilist_link_drop_hint_phone) else R.string.anilist_link_drop_hint, address),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White,
                 )
@@ -419,5 +466,5 @@ fun AniListLoginScreen(done: () -> Unit) {
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     if (checking) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-    failure?.let { ErrorView(it) { failure = null } }
+    failure?.let { FailureDialog(it, {}) { failure = null } }
 }

@@ -99,7 +99,7 @@ fun DownloadsScreen(open: (Screen) -> Unit) {
 
 @Composable
 private fun Saved.name(): String = when (this) {
-    is Saved.Episode -> stringResource(R.string.episodes_number, progress.episodeNumber.toString())
+    is Saved.Episode -> progress.label() ?: progress.mediaTitle
     is Saved.Chapter -> chapter.name()
 }
 

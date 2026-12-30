@@ -3,7 +3,14 @@ package dev.shirox.android
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -48,18 +56,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.shirox.core.AnimeArtwork
+import dev.shirox.core.EpisodeInfo
 import dev.shirox.core.EpisodeLink
 import dev.shirox.core.Media
 import dev.shirox.core.SearchItem
 import dev.shirox.core.StreamResult
+import dev.shirox.core.Title
+import dev.shirox.core.TitleKind
 import dev.shirox.core.WatchProgress
-import dev.shirox.core.libraryShowKey
+import dev.shirox.core.titleDetails
+import dev.shirox.core.titleResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -68,22 +84,29 @@ import kotlinx.coroutines.withContext
 
 /** Picks a module and finds the show on it, starting from the AniList title. */
 @Composable
-fun WatchScreen(show: ShowInfo, open: (Screen) -> Unit) {
+fun WatchScreen(show: ShowInfo, tried: String?, open: (Screen) -> Unit) {
     Column(Modifier.systemBarsPadding()) {
         TopBar(show.title)
-        ModuleSearch(manga = false, show.title, open) { module, item -> open(Screen.Episodes(module.id, item.href, show)) }
+        // Once: coming back means it wasn't the right one, or not on the right module.
+        var gone by rememberSaveable { mutableStateOf(listOfNotNull(tried)) }
+        val kind = if (show.titleId != null) ModuleKind.TITLES else ModuleKind.ANIME
+        ModuleSearch(kind, show.title, open, sure = { module, items ->
+            // Most movie modules have the title's IMDb or TMDB id in their links.
+            show.titleId?.takeIf { module.id !in gone }?.let { id -> titleResult(id, show.tmdbId, items.map { it.href })?.let { items[it.toInt()] } }?.also { gone = gone + module.id }
+        }) { module, item -> open(Screen.Episodes(module.id, item.href, show)) }
     }
 }
 
-/** A choice of the installed video or manga modules, and a search on the one chosen. */
+/** A choice of the installed modules of a kind, and a search on the one chosen. A result it can be [sure] of is chosen by itself. */
 @Composable
-fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: (InstalledModule, SearchItem) -> Unit) {
-    val modules = remember { Modules.list().filter { it.isManga == manga } }
+fun ModuleSearch(kind: ModuleKind, start: String, open: (Screen) -> Unit, sure: (InstalledModule, List<SearchItem>) -> SearchItem? = { _, _ -> null }, choose: (InstalledModule, SearchItem) -> Unit) {
+    val manga = kind == ModuleKind.MANGA
+    val modules = remember(kind) { Modules.list(kind) }
     if (modules.isEmpty()) {
-        EmptyView(Icons.Filled.Add, stringResource(if (manga) R.string.manga_no_modules else R.string.watch_no_modules), stringResource(R.string.modules_title)) { open(Screen.ModuleList()) }
+        EmptyView(Icons.Filled.Add, stringResource(when (kind) { ModuleKind.MANGA -> R.string.manga_no_modules; ModuleKind.TITLES -> R.string.titles_no_modules; else -> R.string.watch_no_modules }), stringResource(R.string.modules_title)) { open(Screen.ModuleList()) }
         return
     }
-    var moduleId by rememberSaveable { mutableStateOf(modules.first().id) }
+    var moduleId by rememberSaveable(kind) { mutableStateOf(modules.first().id) }
     val module = modules.firstOrNull { it.id == moduleId } ?: modules.first()
     var text by rememberSaveable { mutableStateOf(start) }
     var query by rememberSaveable { mutableStateOf(start) }
@@ -100,18 +123,25 @@ fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: 
             }
         }
         // Searched already: a remote starts on what was found.
-        SearchField(text, { text = it }, if (manga) R.string.search_placeholder_manga else R.string.search_placeholder, first = start.isEmpty()) { query = text.trim() }
+        SearchField(text, { text = it }, when (kind) { ModuleKind.MANGA -> R.string.search_placeholder_manga; ModuleKind.ANIME -> R.string.search_placeholder; ModuleKind.TITLES -> R.string.search_placeholder_titles; ModuleKind.LIVE -> R.string.search_placeholder_live }, first = start.isEmpty()) { query = text.trim() }
         if (query.isEmpty()) return@Column
         val results by load("msearch:${module.id}:$query") {
             Modules.ask(module) { m -> (if (manga) m.mangaSearch(query) else m.search(query)).filter { it.href.isNotEmpty() }.distinctBy { it.href } }
+                // The very name first, which not every site does.
+                .sortedByDescending { it.title.equals(query, ignoreCase = true) }
         }
+        LaunchedEffect(results) { (results as? Load.Ready)?.value?.let { sure(module, it) }?.let { choose(module, it) } }
         LoadView(results, { PosterBones() }) { items ->
             if (items.isEmpty()) {
                 EmptyView(Icons.Filled.Search, stringResource(R.string.search_no_results, query))
             } else {
                 PosterGrid {
                     itemsIndexed(items, key = { _, item -> item.href }) { i, item ->
-                        MediaCard(item.title, item.image.ifEmpty { null }, { choose(module, item) }, Modifier.appear(i), hero = "found:${module.id}${item.href}", first = i == 0)
+                        MediaCard(item.title, item.image.ifEmpty { null }, {
+                            // For the others, once one has found a stream.
+                            if (manga) Settings.usedModule(kind, module.id)
+                            choose(module, item)
+                        }, Modifier.appear(i), hero = "found:${module.id}${item.href}", first = i == 0)
                     }
                 }
             }
@@ -122,9 +152,24 @@ fun ModuleSearch(manga: Boolean, start: String, open: (Screen) -> Unit, choose: 
 /** 12.5 is an extra after 12, not episode 12. */
 fun EpisodeLink.isExtra() = number % 1.0 != 0.0
 
-/** Where [progress] is in the list: that very episode, else the one with its number. */
-fun List<EpisodeLink>.indexOf(progress: WatchProgress): Int =
-    indexOfFirst { it.href == progress.episodeHref }.takeIf { it >= 0 } ?: indexOfFirst { it.number == progress.episodeNumber.toDouble() }
+/** Where [progress] is in the list: that very episode, else the one with its number, or after the one it follows where numbers repeat. */
+fun List<EpisodeLink>.indexOf(progress: WatchProgress): Int {
+    val itself = indexOfFirst { it.href == progress.episodeHref }
+    if (itself >= 0) return itself
+    val before = indexOfFirst { it.href == progress.afterHref }
+    if (before >= 0 && seasons().size > 1) return if (before < lastIndex) before + 1 else -1
+    return indexOfFirst { it.number == progress.episodeNumber.toDouble() }
+}
+
+/** Modules list a show's seasons one after another, each counting from the start again. A list in any other order is one season. */
+fun List<EpisodeLink>.seasons(): List<List<EpisodeLink>> {
+    val seasons = mutableListOf<MutableList<EpisodeLink>>()
+    for (episode in this) {
+        val last = seasons.lastOrNull()?.last()
+        if (last == null || episode.number < last.number) seasons += mutableListOf(episode) else seasons.last() += episode
+    }
+    return if (seasons.all { it.first().number <= 1 }) seasons else listOf(this)
+}
 
 /**
  * The hrefs of the episodes watched: in this list, or by number in another module's. A number says
@@ -140,7 +185,7 @@ fun watchedEpisodes(list: List<EpisodeLink>, links: Set<String>, byNumber: (Int)
 fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: WatchProgress?, open: (Screen) -> Unit) {
     val title = show.title
     val module = remember { Modules.list().firstOrNull { it.id == moduleId } } ?: return
-    val showKey = remember { libraryShowKey(show.anilistId, moduleId, href) }
+    val showKey = remember { show.key(moduleId, href) }
     val episodes by load("episodes:$moduleId:$href") {
         // The grid tells episodes apart by href, and crashes on one listed twice.
         Modules.ask(module) { it.episodes(href) }.distinctBy { it.href }
@@ -189,15 +234,27 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         val number = episode.number.toInt()
         // An episode left part way resumes where it stopped.
         val saved = Core.library.progress(showKey, number)?.takeIf { it.episodeHref == episode.href }
+        val list = (episodes as? Load.Ready)?.value.orEmpty()
+        val seasons = list.seasons()
+        val total = when {
+            show.isMovie -> 1
+            show.titleId == null -> show.totalEpisodes
+            // Numbers start again with each season, so the last one is told by its place.
+            episode.href == list.lastOrNull()?.href && show.airing != true -> number
+            else -> null
+        }
         val progress = WatchProgress(
             showKey = showKey, mediaTitle = title, imageUrl = show.image, anilistId = show.anilistId,
             moduleId = moduleId, detailHref = href, episodeNumber = number, isExtra = episode.isExtra(), episodeHref = episode.href,
             streamTitle = null, watchedSeconds = saved?.watchedSeconds ?: 0.0, totalSeconds = saved?.totalSeconds ?: 0.0,
-            totalEpisodes = show.totalEpisodes, isAiring = show.airing, updatedAt = 0,
+            totalEpisodes = total, isAiring = show.airing, updatedAt = 0,
+            titleId = show.titleId, isMovie = show.isMovie, afterHref = null,
+            season = if (seasons.size > 1) seasons.indexOfFirst { s -> s.any { it.href == episode.href } } + 1 else null,
         )
         find(episode.href) {
             // Not cached: stream URLs expire.
             val streams = withContext(Dispatchers.IO) { Modules.ask(module) { it.streams(episode.href) } }
+            if (streams.isNotEmpty()) Settings.usedModule(if (show.titleId != null) ModuleKind.TITLES else if (show.isMovie) ModuleKind.LIVE else ModuleKind.ANIME, moduleId)
             val wanted = preferredStream ?: if (Settings.sameStream) Core.library.continueWatching().firstOrNull { it.showKey == showKey }?.streamTitle else null
             val preferred = streams.firstOrNull { wanted != null && it.title == wanted }
             when {
@@ -211,13 +268,14 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
 
     // From Continue Watching: play that episode once, on the stream used last time. Coming back
     // from the player shows the list instead of starting again.
-    var resumed by rememberSaveable { mutableStateOf(resume == null) }
+    // A movie has nothing to choose from.
+    var resumed by rememberSaveable { mutableStateOf(resume == null && !show.isMovie) }
     // Until it plays, all there is to see is which episode is on its way.
     var starting by remember { mutableStateOf(!resumed) }
     LaunchedEffect(episodes) {
         // One that was downloaded needs neither the list nor a network.
         val kept = resume?.takeIf { !resumed }?.let { r ->
-            r.episodeHref?.let { Downloads.episode(moduleId, it) }?.takeIf { it.done } ?: if (r.isExtra) null else Downloads.ready(showKey, r.episodeNumber)
+            r.episodeHref?.let { Downloads.episode(moduleId, it) }?.takeIf { it.done } ?: if (r.isExtra) null else Downloads.ready(showKey, r.episodeNumber, r.season)
         }
         if (kept != null) {
             resumed = true
@@ -227,18 +285,19 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         val list = (episodes as? Load.Ready)?.value ?: return@LaunchedEffect
         if (resumed) return@LaunchedEffect
         resumed = true
-        resume?.let { list.getOrNull(list.indexOf(it)) }?.let { play(it, resume?.streamTitle) }
+        val next = resume?.let { list.getOrNull(list.indexOf(it)) } ?: list.singleOrNull()?.takeIf { show.isMovie }
+        next?.let { play(it, resume?.streamTitle) }
         // Over with the search, whether it found the stream, several, or none.
         search?.join()
         starting = false
     }
-    if (starting && resume != null) {
+    if (starting) {
         BackHandler {
             resumed = true
             search?.cancel()
             starting = false
         }
-        Starting(show, resume.episodeNumber)
+        Starting(show, resume?.label())
         return
     }
 
@@ -249,13 +308,38 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     }
 
     val tv = isTv()
-    val grid = @Composable { list: List<EpisodeLink> ->
-        val at = remember(list) { current(list) }
-        val seen = remember(list) { watchedEpisodes(list, Core.library.watchedLinks(showKey).toSet()) { Core.library.isWatched(showKey, it) } }
+    // Names and pictures, which modules rarely give.
+    val infos by load("about:${showKey}") {
+        when {
+            show.titleId != null && !show.isMovie -> Core.cachedNow("title:${show.titleId}") { titleDetails(TitleKind.SHOW, show.titleId) }.episodes
+            show.anilistId != null -> artworkOf(show.anilistId)?.episodes.orEmpty()
+            else -> emptyList()
+        }
+    }
+    val about = (infos as? Load.Ready)?.value.orEmpty()
+    var chosenSeason by rememberSaveable { mutableStateOf<Int?>(null) }
+    val all = (episodes as? Load.Ready)?.value.orEmpty()
+    val seasons = remember(all) { all.seasons() }
+    // The one under way, until another is chosen.
+    val season = chosenSeason ?: remember(all) { all.getOrNull(current(all))?.let { at -> seasons.indexOfFirst { at in it } } ?: 0 }
+    val seasonChips = @Composable {
+        if (seasons.size > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                seasons.indices.forEach { i -> FilterChip(i == season, { chosenSeason = i }, { Text(stringResource(R.string.episodes_season, i + 1)) }, Modifier) }
+            }
+        }
+    }
+    val grid = @Composable { whole: List<EpisodeLink> ->
+        val list = seasons.getOrNull(season) ?: whole
+        val at = remember(list) { whole.getOrNull(current(whole))?.let { list.indexOf(it) }?.coerceAtLeast(0) ?: 0 }
+        val seen = remember(list) { watchedEpisodes(whole, Core.library.watchedLinks(showKey).toSet()) { Core.library.isWatched(showKey, it) } }
         val edges = LocalEdges.current
-        LazyVerticalGrid(
+        // Each season's episodes, by number.
+        val known = remember(about, season) { about.filter { it.season == season + 1 }.associateBy { it.number.toDouble() } }
+        val pictures = tv && list.any { known[it.number]?.image != null }
+        key(season) { LazyVerticalGrid(
             // Names need more room than numbers.
-            columns = GridCells.Adaptive(if (tv && list.any { it.name() != null }) 260.dp else 150.dp),
+            columns = GridCells.Adaptive(if (pictures) 230.dp else if (tv && list.any { it.name() != null || known[it.number]?.name != null }) 260.dp else 150.dp),
             state = rememberLazyGridState(at),
             contentPadding = if (tv) PaddingValues(start = 12.dp, end = edges.end, top = 40.dp, bottom = 40.dp) else PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -266,15 +350,24 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
                 val watched = episode.href in seen
                 val saved = Core.library.progress(showKey, episode.number.toInt())?.takeIf { it.episodeHref == episode.href && it.totalSeconds > 0 }
                 val name = stringResource(R.string.episodes_number, number)
-                val title = episode.name()
+                val info = known[episode.number]
+                val title = episode.name() ?: info?.name ?: show.title.takeIf { show.isMovie }
+                val past = saved?.let { (it.watchedSeconds / it.totalSeconds).toFloat() }
+                if (pictures) {
+                    EpisodeCard(
+                        name, title, info, show.image, watched, past, finding == episode.href, { DownloadMark(Downloads.episode(moduleId, episode.href)) },
+                        Modifier.remembersFocus(episode.href, first = i == at),
+                    ) { play(episode, downloadStream.takeIf { downloading }) }
+                    return@itemsIndexed
+                }
                 Tile(
                     title ?: name,
                     { play(episode, downloadStream.takeIf { downloading }) },
                     Modifier.appear(i).remembersFocus(episode.href, first = i == at),
                     // Not disabled while looking: a remote would lose its place.
                     dim = watched,
-                    note = name.takeIf { title != null },
-                    progress = saved?.let { (it.watchedSeconds / it.totalSeconds).toFloat() },
+                    note = name.takeIf { title != null && !show.isMovie },
+                    progress = past,
                     trailing = {
                         DownloadMark(Downloads.episode(moduleId, episode.href))
                         Crossfade(finding == episode.href, label = "finding") { busy ->
@@ -287,7 +380,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
                     },
                 )
             }
-        }
+        } }
     }
     val body = @Composable {
         LoadView(episodes, { TileBones() }) { list ->
@@ -295,7 +388,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         }
     }
     if (tv) {
-        Backdrop(show.artwork(), 0.3f)
+        Backdrop(show.artwork(), 0.35f)
         // The show stays in sight on the left while its episodes scroll.
         Row {
             Column(Modifier.width(300.dp).fillMaxHeight().padding(start = LocalEdges.current.start, end = 20.dp, top = 40.dp), Arrangement.spacedBy(14.dp)) {
@@ -303,16 +396,19 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
                 Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 val count = (episodes as? Load.Ready)?.value?.size
                 Text(
-                    listOfNotNull(module.manifest.sourceName, count?.let { pluralStringResource(R.plurals.detail_episodes, it, it) }).joinToString("  ·  "),
+                    listOfNotNull(module.manifest.sourceName, count?.takeIf { !show.isMovie }?.let { pluralStringResource(R.plurals.detail_episodes, it, it) }).joinToString("  ·  "),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                 )
+                seasonChips()
                 DownloadChip(downloading) { downloading = it }
+                OtherModule(show, moduleId, open)
             }
             Box(Modifier.weight(1f)) { body() }
         }
     } else {
         Column(Modifier.systemBarsPadding()) {
             TopBar(title) { DownloadChip(downloading) { downloading = it } }
+            Box(Modifier.edges()) { seasonChips() }
             body()
         }
     }
@@ -326,22 +422,57 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     failure?.let { FailureDialog(it, open) { failure = null } }
 }
 
-/** The banner when the show's page was open before, else its cover. */
-private fun ShowInfo.artwork() = anilistId?.let { Core.known<Media>("detail:$it") }?.bannerImage ?: image
+/** What its page showed before, else its poster. */
+private fun ShowInfo.artwork(): Spot {
+    val banner = anilistId?.let { Core.known<AnimeArtwork>("art:$it")?.background ?: Core.known<Media>("detail:$it")?.bannerImage } ?: titleId?.let { Core.known<Title>("title:$it")?.background }
+    return Spot(key(), title, picture = banner, poster = image)
+}
+
+/** The same show elsewhere, for when a module doesn't have it or doesn't play. */
+@Composable
+private fun OtherModule(show: ShowInfo, moduleId: String, open: (Screen) -> Unit) {
+    if (show.anilistId == null && show.titleId == null) return
+    FilterChip(false, { open(Screen.Watch(show, moduleId)) }, { Text(stringResource(R.string.title_other_module)) }, Modifier)
+}
+
+/** An episode with its picture and story, as on the iPad. Only the picture lights up, so the words stay readable. */
+@Composable
+private fun EpisodeCard(
+    name: String, title: String?, info: EpisodeInfo?, stand: String?, watched: Boolean, progress: Float?, busy: Boolean,
+    mark: @Composable () -> Unit, modifier: Modifier, click: () -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(160), label = "episode")
+    Column(Modifier.padding(bottom = 10.dp)) {
+        Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(source, null, onClick = click).scale(scale).clip(tileShape).then(if (focused) Modifier.border(3.dp, Color.White, tileShape) else Modifier)) {
+            Cover(info?.image ?: stand, null, Modifier.fillMaxSize().alpha(if (watched) 0.45f else 1f))
+            Row(Modifier.align(Alignment.TopEnd).padding(10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                mark()
+                if (watched) Icon(Icons.Filled.Check, stringResource(R.string.episodes_watched), Modifier.size(20.dp), Color.White)
+            }
+            if (busy) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), Color.White, strokeWidth = 3.dp) }
+            if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
+        }
+        Text(name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (title != null) Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        info?.overview?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+}
 
 /** Its title, unless that only says which one it is. */
 private fun EpisodeLink.name() = title?.takeIf { !it.trim().matches(Regex("(?i)(episode|ep\\.?)?\\s*[0-9.]+")) }
 
-/** An episode on its way: the show and which one, until the player takes over. */
+/** An episode or a movie on its way, until the player takes over. */
 @Composable
-private fun Starting(show: ShowInfo, episode: Int) = Box(Modifier.fillMaxSize(), Alignment.Center) {
+private fun Starting(show: ShowInfo, label: String?) = Box(Modifier.fillMaxSize(), Alignment.Center) {
     if (isTv()) Backdrop(show.artwork(), 0.35f)
     Column(Modifier.padding(32.dp), Arrangement.spacedBy(18.dp), Alignment.CenterHorizontally) {
         Cover(show.image, null, Modifier.width(150.dp).aspectRatio(2f / 3f).clip(posterShape))
         Text(show.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text(stringResource(R.string.episodes_number, episode.toString()), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label ?: stringResource(R.string.title_starting), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

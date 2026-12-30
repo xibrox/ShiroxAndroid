@@ -12,8 +12,23 @@ import java.security.MessageDigest
 import org.json.JSONObject
 
 /** An installed module: where its manifest came from, the manifest, and its script. */
-data class InstalledModule(val id: String, val jsonUrl: String, val manifest: ModuleManifest, val script: String) {
-    val isManga get() = manifest.mediaType == "manga" || manifest.mediaType == "mangas"
+data class InstalledModule(val id: String, val jsonUrl: String, val manifest: ModuleManifest, val script: String)
+
+/** What a module has, as its manifest says in words of its own: "Movie/TV", "shows/movies/anime", "mangas". */
+enum class ModuleKind(val label: Int) { ANIME(R.string.search_anime), TITLES(R.string.modules_titles), MANGA(R.string.search_manga), LIVE(R.string.modules_live) }
+
+fun ModuleManifest.kinds(): Set<ModuleKind> = kindsOf(mediaType)
+
+internal fun kindsOf(type: String): Set<ModuleKind> {
+    val words = type.lowercase()
+    fun has(vararg any: String) = any.any { it in words }
+    return buildSet {
+        if (has("manga", "comic", "manhwa")) add(ModuleKind.MANGA)
+        if (has("live", "sport")) add(ModuleKind.LIVE)
+        else if (has("movie", "film", "show", "series", "tv")) add(ModuleKind.TITLES)
+        // What a module without a known word had until now. Novels have no reader here.
+        if (has("anime") || isEmpty() && !has("novel")) add(ModuleKind.ANIME)
+    }
 }
 
 /**
@@ -38,12 +53,20 @@ object Modules {
             }.onFailure { Log.w("Modules", "Skipping unreadable ${file.name}", it) }.getOrNull()
         }.sortedBy { it.manifest.sourceName.lowercase() }
 
+    /** The installed ones of a [kind], the one last used first. */
+    fun list(kind: ModuleKind): List<InstalledModule> {
+        val last = Settings.lastModule(kind)
+        return list().filter { kind in it.manifest.kinds() }.sortedByDescending { it.id == last }
+    }
+
+    fun idOf(jsonUrl: String) = MessageDigest.getInstance("SHA-1").digest(jsonUrl.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+
     /** Downloads a manifest and its script. Blocking: call off the main thread. */
     fun install(jsonUrl: String): InstalledModule {
         val manifestJson = moduleDownload(jsonUrl)
         val manifest = moduleParseManifest(manifestJson)
         val script = moduleDownload(manifest.scriptUrl)
-        val id = MessageDigest.getInstance("SHA-1").digest(jsonUrl.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+        val id = idOf(jsonUrl)
         val record = JSONObject().put("jsonUrl", jsonUrl).put("manifest", manifestJson).put("script", script)
         File(dir, "$id.json").writeText(record.toString())
         synchronized(runners) { runners.remove(id)?.close() }

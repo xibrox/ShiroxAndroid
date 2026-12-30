@@ -159,19 +159,7 @@ fun RelatedRow(id: Long, related: List<MediaRelation>, open: (Screen) -> Unit) =
 @Composable
 fun DetailButtons(media: Media, title: String, open: (Screen) -> Unit, modifier: Modifier = Modifier) {
     val show = ShowInfo(media.id, title, media.coverExtraLarge ?: media.coverLarge, media.episodes, media.status == "RELEASING")
-    val started = remember { Core.library.continueWatching().firstOrNull { it.anilistId == media.id && it.moduleId != null && it.detailHref != null } }
-    if (started != null) {
-        Button({ open(Screen.Episodes(started.moduleId!!, started.detailHref!!, show, started)) }, modifier.remembersFocus("continue", first = true), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)) {
-            Icon(Icons.Filled.PlayArrow, null)
-            Text(stringResource(R.string.detail_continue, started.episodeNumber), Modifier.padding(start = 6.dp))
-        }
-        OutlinedButton({ open(Screen.Episodes(started.moduleId!!, started.detailHref!!, show)) }, modifier.remembersFocus("episodes")) { Text(stringResource(R.string.detail_all_episodes)) }
-    } else {
-        Button({ open(Screen.Watch(show)) }, modifier.remembersFocus("watch", first = true), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)) {
-            Icon(Icons.Filled.PlayArrow, null)
-            Text(stringResource(R.string.detail_watch), Modifier.padding(start = 6.dp))
-        }
-    }
+    WatchButtons(show, open, modifier)
     if (Account.current != null) ListEntryButton(listEntry(media.id), media.id, title, media.episodes, manga = false, modifier)
     media.nextAiringEpisode?.let {
         Text(stringResource(R.string.detail_next_episode, it), Modifier.padding(top = if (isTv()) 0.dp else 6.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)

@@ -1,6 +1,7 @@
 package dev.shirox.android
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -81,10 +82,22 @@ import androidx.compose.ui.unit.sp
 import dev.shirox.core.Media
 import dev.shirox.core.SearchItem
 import dev.shirox.core.StreamResult
+import dev.shirox.core.TitleKind
 import dev.shirox.core.WatchProgress
+import dev.shirox.core.libraryShowKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
-/** The AniList show being watched, carried along so progress can name it on Home. */
-data class ShowInfo(val anilistId: Long?, val title: String, val image: String?, val totalEpisodes: Int?, val airing: Boolean?)
+/** The show or movie being watched, carried along so progress can name it on Home. [titleId] is IMDb's. */
+data class ShowInfo(
+    val anilistId: Long?, val title: String, val image: String?, val totalEpisodes: Int?, val airing: Boolean?,
+    val titleId: String? = null, val tmdbId: String? = null, val isMovie: Boolean = false,
+) {
+    /** What its progress is kept under; the module's page stands in for what has no id. */
+    fun key(moduleId: String? = null, href: String? = null) = titleId?.let { "imdb:$it" } ?: libraryShowKey(anilistId, moduleId, href)
+}
+
+fun WatchProgress.show() = ShowInfo(anilistId, mediaTitle, imageUrl, totalEpisodes.takeIf { titleId == null }, isAiring, titleId, null, isMovie)
 
 /** Where the app is. A plain stack: Home at the bottom, Back pops. */
 sealed interface Screen {
@@ -93,7 +106,11 @@ sealed interface Screen {
     data object Library : Screen
     /** The rest is what the poster chosen already knew, on screen while the page loads. */
     data class Detail(val id: Long, val title: String, val cover: String?, val hero: String? = null) : Screen
-    data class Watch(val show: ShowInfo) : Screen
+    /** Movies or shows. */
+    data class Titles(val kind: TitleKind) : Screen
+    data class TitlePage(val kind: TitleKind, val id: String, val name: String, val poster: String?, val hero: String? = null) : Screen
+    /** [tried] is a module that let the user down, so it isn't chosen by itself again. */
+    data class Watch(val show: ShowInfo, val tried: String? = null) : Screen
     /** [resume] plays that episode as soon as the list loads (from Continue Watching). */
     data class Episodes(val moduleId: String, val href: String, val show: ShowInfo, val resume: WatchProgress? = null) : Screen
     /** [download] plays what was downloaded under that id. */
@@ -115,7 +132,23 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val clear = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
-        setContent { ShiroxApp() }
+        // Not again when Android brings the app back.
+        if (savedInstanceState == null) goOn = intent.getStringExtra(TvLauncher.SHOW)
+        setContent { ShiroxApp(goOn) { goOn = null } }
+    }
+
+    /** The show chosen in the TV's own home screen. */
+    private var goOn by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        goOn = intent.getStringExtra(TvLauncher.SHOW) ?: goOn
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val app = applicationContext
+        Core.background.launch(Dispatchers.IO) { TvLauncher.update(app) }
     }
 
     override fun onStart() {
@@ -160,6 +193,8 @@ private val type = Typography().run {
 /** What the bar at the bottom of a phone and the menu of a TV lead to. */
 private enum class Tab(val screen: Screen, val label: Int) {
     HOME(Screen.Home, R.string.home_title),
+    MOVIES(Screen.Titles(TitleKind.MOVIE), R.string.titles_movies),
+    SHOWS(Screen.Titles(TitleKind.SHOW), R.string.titles_shows),
     SEARCH(Screen.Search, R.string.search_title),
     LIBRARY(Screen.Library, R.string.library_title),
     DOWNLOADS(Screen.Downloads, R.string.downloads_title),
@@ -169,14 +204,16 @@ private enum class Tab(val screen: Screen, val label: Int) {
 @Composable
 private fun Tab.icon(): Painter = when (this) {
     Tab.HOME -> rememberVectorPainter(Icons.Filled.Home)
+    Tab.MOVIES -> painterResource(R.drawable.ic_movie)
+    Tab.SHOWS -> painterResource(R.drawable.ic_tv)
     Tab.SEARCH -> rememberVectorPainter(Icons.Filled.Search)
     Tab.LIBRARY -> rememberVectorPainter(Icons.AutoMirrored.Filled.List)
     Tab.DOWNLOADS -> painterResource(R.drawable.ic_download)
     Tab.SETTINGS -> rememberVectorPainter(Icons.Filled.Settings)
 }
 
-/** Nobody to show a library of without an account. */
-private fun tabs() = Tab.entries.filter { it != Tab.LIBRARY || Account.current != null }
+/** Nobody to show a library of without an account, and a phone's bar has no room for movies and shows, which are in Search there. */
+private fun tabs(tv: Boolean) = Tab.entries.filter { (it != Tab.LIBRARY || Account.current != null) && (tv || it != Tab.MOVIES && it != Tab.SHOWS) }
 
 private val barHeight = 80.dp
 
@@ -189,7 +226,7 @@ private data class Entry(val index: Int, val screen: Screen) {
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun ShiroxApp() {
+fun ShiroxApp(goOn: String? = null, went: () -> Unit = {}) {
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
     // Keeps each screen's scroll position while another is on top of it.
     val saved = rememberSaveableStateHolder()
@@ -210,6 +247,12 @@ fun ShiroxApp() {
         if (tab != Tab.HOME) stack.add(tab.screen)
     }
     BackHandler(enabled = stack.size > 1) { back() }
+    LaunchedEffect(goOn) {
+        val item = Core.library.continueWatching().firstOrNull { it.showKey == goOn } ?: return@LaunchedEffect
+        went()
+        while (stack.size > 1) back()
+        stack.add(Screen.Episodes(item.moduleId ?: return@LaunchedEffect, item.detailHref ?: return@LaunchedEffect, item.show(), item))
+    }
 
     val last = remember { mutableStateOf<FocusRequester?>(null) }
     // As on the iPhone, only the player and the reader turn with the phone. Tablets and TVs do as they like.
@@ -233,7 +276,9 @@ fun ShiroxApp() {
                     Screen.Search -> SearchScreen(open)
                     Screen.Library -> LibraryScreen(open)
                     is Screen.Detail -> DetailScreen(screen, open)
-                    is Screen.Watch -> WatchScreen(screen.show, open)
+                    is Screen.Titles -> if (tv) TvTitles(screen.kind, open) else TitlesList(screen.kind, open)
+                    is Screen.TitlePage -> TitleScreen(screen, open)
+                    is Screen.Watch -> WatchScreen(screen.show, screen.tried, open)
                     is Screen.Episodes -> EpisodesScreen(screen.moduleId, screen.href, screen.show, screen.resume, open)
                     is Screen.Player -> PlayerScreen(screen.stream, screen.progress, screen.download) {
                         // The episode ended (the player's own save marks it watched on leaving):
@@ -241,11 +286,12 @@ fun ShiroxApp() {
                         // on to the next one downloaded.
                         stack.removeAt(stack.lastIndex)
                         val i = stack.lastIndex
-                        (stack[i] as? Screen.Episodes)?.let {
+                        // After a movie there is nothing to play, so its page stays as it was left.
+                        (stack[i] as? Screen.Episodes)?.takeIf { !screen.progress.isMovie }?.let {
                             saved.removeState(top().key)
-                            stack[i] = it.copy(resume = screen.progress.copy(episodeNumber = screen.progress.episodeNumber + 1, isExtra = false, episodeHref = null))
+                            stack[i] = it.copy(resume = screen.progress.copy(episodeNumber = screen.progress.episodeNumber + 1, isExtra = false, episodeHref = null, afterHref = screen.progress.episodeHref))
                         }
-                        if (stack[i] == Screen.Downloads) Downloads.ready(screen.progress.showKey, screen.progress.episodeNumber + 1)?.let { stack.add(Downloads.screen(it)) }
+                        if (stack[i] == Screen.Downloads) Downloads.ready(screen.progress.showKey, screen.progress.episodeNumber + 1, screen.progress.season)?.let { stack.add(Downloads.screen(it)) }
                     }
                     is Screen.Manga -> MangaScreen(screen.moduleId, screen.manga, screen.resume, open)
                     is Screen.LinkManga -> LinkMangaScreen(screen.moduleId, screen.manga) { leave() }
@@ -280,7 +326,7 @@ fun ShiroxApp() {
                 }
                 if (tv && entry.isTab) {
                     SideMenu(
-                        tabs().map { tab -> MenuItem(stringResource(tab.label), tab.icon(), tab.screen == entry.screen, tab == Tab.DOWNLOADS && Downloads.busy()) { choose(tab) } },
+                        tabs(tv = true).map { tab -> MenuItem(stringResource(tab.label), tab.icon(), tab.screen == entry.screen, tab == Tab.DOWNLOADS && Downloads.busy()) { choose(tab) } },
                         last, home = { choose(Tab.HOME) }.takeIf { entry.screen != Screen.Home },
                     )
                 }
@@ -307,7 +353,11 @@ private fun AnimatedContentTransitionScope<Entry>.change(tv: Boolean): ContentTr
     val from = initialState
     val to = targetState
     // The details page, being opened or left.
-    val poster = ((if (to.index > from.index) to else from).screen as? Screen.Detail)?.hero != null
+    val poster = when (val page = (if (to.index > from.index) to else from).screen) {
+        is Screen.Detail -> page.hero != null
+        is Screen.TitlePage -> page.hero != null
+        else -> false
+    }
     val fade = fadeIn(tween(220, 60)) togetherWith fadeOut(tween(120))
     return when {
         tv || from.isTab && to.isTab -> fade
@@ -322,7 +372,7 @@ private fun AnimatedContentTransitionScope<Entry>.change(tv: Boolean): ContentTr
 private fun TabBar(current: Screen, choose: (Tab) -> Unit) {
     val haptics = LocalHapticFeedback.current
     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        for (tab in tabs()) {
+        for (tab in tabs(tv = false)) {
             val chosen = tab.screen == current
             val scale by animateFloatAsState(if (chosen) 1.1f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "tab")
             NavigationBarItem(

@@ -1,16 +1,20 @@
 package dev.shirox.android
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,7 +24,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.shirox.core.TitleKind
+import dev.shirox.core.titlesSearch
 import kotlinx.coroutines.delay
+
+private enum class Kind(val label: Int) { ANIME(R.string.search_anime), MOVIES(R.string.titles_movies), SHOWS(R.string.titles_shows), MANGA(R.string.search_manga), LIVE(R.string.modules_live) }
 
 @Composable
 fun SearchScreen(open: (Screen) -> Unit) {
@@ -32,30 +40,46 @@ fun SearchScreen(open: (Screen) -> Unit) {
         query = text.trim()
     }
     val field = remember { FocusRequester() }
-    var manga by rememberSaveable { mutableStateOf(false) }
+    var kind by rememberSaveable { mutableStateOf(Kind.ANIME) }
+    val live = remember { Modules.list(ModuleKind.LIVE).isNotEmpty() }
     // Coming back to results, the keyboard would cover them.
     val tv = isTv()
-    LaunchedEffect(Unit) { if (!tv && !manga && text.isEmpty()) field.requestFocus() }
+    LaunchedEffect(Unit) { if (!tv && kind == Kind.ANIME && text.isEmpty()) field.requestFocus() }
 
     Column(Modifier.systemBarsPadding()) {
         TopBar(stringResource(R.string.search_title), back = false)
-        KindChips(manga) { manga = it }
-        // AniList finds anime; manga is searched on the modules it's read from.
-        if (manga) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).edges(), Arrangement.spacedBy(8.dp)) {
+            for (each in Kind.entries) if (each != Kind.LIVE || live) FilterChip(each == kind, { kind = each }, { Text(stringResource(each.label)) }, Modifier)
+        }
+        // Those have a catalogue; manga and channels are searched on the modules they come from.
+        if (kind == Kind.MANGA || kind == Kind.LIVE) {
             Spacer(Modifier.height(10.dp))
-            ModuleSearch(manga = true, "", open) { module, item -> open(Screen.Manga(module.id, item)) }
+            if (kind == Kind.MANGA) ModuleSearch(ModuleKind.MANGA, "", open) { module, item -> open(Screen.Manga(module.id, item)) }
+            else ModuleSearch(ModuleKind.LIVE, "", open) { module, item -> open(Screen.Episodes(module.id, item.href, ShowInfo(null, item.title, item.image, null, true, isMovie = true))) }
             return@Column
         }
-        SearchField(text, { text = it }, R.string.search_placeholder, Modifier.focusRequester(field)) { query = text.trim() }
-        if (query.isNotEmpty()) {
-            val results by load("search:$query") { Core.anilist.search(query) }
-            LoadView(results, { PosterBones() }) { media ->
-                if (media.isEmpty()) {
-                    EmptyView(Icons.Filled.Search, stringResource(R.string.search_no_results, query))
-                } else {
-                    PosterGrid { itemsIndexed(media, key = { _, m -> m.id }) { i, m -> MediaCard(m, "search", open, Modifier.appear(i)) } }
-                }
+        val titles = when (kind) {
+            Kind.MOVIES -> TitleKind.MOVIE
+            Kind.SHOWS -> TitleKind.SHOW
+            else -> null
+        }
+        SearchField(text, { text = it }, if (titles == null) R.string.search_placeholder else R.string.search_placeholder_titles, Modifier.focusRequester(field)) { query = text.trim() }
+        when {
+            // A TV has pages for them.
+            query.isEmpty() -> if (titles != null && !tv) TitlesList(titles, open)
+            titles == null -> {
+                val results by load("search:$query") { Core.anilist.search(query) }
+                Results(results, query) { media -> itemsIndexed(media, key = { _, m -> m.id }) { i, m -> MediaCard(m, "search", open, Modifier.appear(i)) } }
+            }
+            else -> {
+                val results by load("search:$titles:$query") { titlesSearch(titles, query) }
+                Results(results, query) { found -> itemsIndexed(found, key = { _, t -> t.id }) { i, t -> TitleCard(t, "search", open, Modifier.appear(i)) } }
             }
         }
     }
+}
+
+@Composable
+private fun <T> Results(results: Load<List<T>>, query: String, cards: androidx.compose.foundation.lazy.grid.LazyGridScope.(List<T>) -> Unit) = LoadView(results, { PosterBones() }) { found ->
+    if (found.isEmpty()) EmptyView(Icons.Filled.Search, stringResource(R.string.search_no_results, query)) else PosterGrid { cards(found) }
 }

@@ -206,7 +206,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
         }
     }
     if (tv) {
-        Backdrop(manga.image.ifEmpty { null }, 0.25f)
+        Backdrop(Spot(manga.href, manga.title, poster = manga.image.ifEmpty { null }), 0.35f)
         // Its own title comes with the chapters; until then the page still says what it is.
         if ((chapters as? Load.Ready)?.value.isNullOrEmpty()) Column { TopBar(manga.title); body() } else body()
     } else {
@@ -261,7 +261,7 @@ fun LinkMangaScreen(moduleId: String, manga: SearchItem, done: () -> Unit) {
 fun FindMangaScreen(media: Media, open: (Screen) -> Unit, found: (Screen.Manga) -> Unit) {
     Column(Modifier.systemBarsPadding()) {
         TopBar(media.title.display())
-        ModuleSearch(manga = true, media.title.display(), open) { module, item ->
+        ModuleSearch(ModuleKind.MANGA, media.title.display(), open) { module, item ->
             Account.linkManga(module.id, item, media)
             found(Screen.Manga(module.id, item))
         }

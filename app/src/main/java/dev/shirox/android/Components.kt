@@ -121,6 +121,7 @@ import dev.shirox.core.AniListClient
 import dev.shirox.core.AniListException
 import dev.shirox.core.Media
 import dev.shirox.core.MediaTitle
+import dev.shirox.core.TitleException
 import dev.shirox.core.ModuleException
 import dev.shirox.core.WatchLibrary
 import dev.shirox.core.anilistDisplayTitle
@@ -267,6 +268,7 @@ fun errorMessage(error: Throwable): String = when (error) {
     // A script's own message; its first line is the readable part, the rest a stack trace.
     is ModuleException.Script -> error.detail.lineSequence().first()
     is ModuleException.BadResult -> stringResource(R.string.error_module_result)
+    is TitleException.Network -> stringResource(R.string.error_titles)
     is SiteCheck -> stringResource(R.string.error_site_check, Uri.parse(error.url).host.orEmpty())
     is NoPages -> stringResource(R.string.manga_no_pages)
     is NoStreams -> stringResource(R.string.error_no_streams)
@@ -563,5 +565,5 @@ fun MediaCard(media: Media, from: String, open: (Screen) -> Unit, modifier: Modi
     val cover = media.coverExtraLarge ?: media.coverLarge
     val hero = "$from:${media.id}"
     val spot = LocalSpot.current
-    MediaCard(title, cover, { open(Screen.Detail(media.id, title, cover, hero)) }, modifier, hero, first = first, onFocus = { spot(Spot(media.id, title, cover, null, media)) })
+    MediaCard(title, cover, { open(Screen.Detail(media.id, title, cover, hero)) }, modifier, hero, first = first, onFocus = { spot(media.spot(title, hero = hero)) })
 }

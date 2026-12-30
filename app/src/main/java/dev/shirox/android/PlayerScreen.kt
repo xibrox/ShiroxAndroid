@@ -179,6 +179,6 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
         )
         // At the last episode there is nothing to go on to.
         val more = progress.totalEpisodes?.let { progress.episodeNumber < it } != false
-        PlayerControls(state, progress.mediaTitle, stringResource(R.string.episodes_number, progress.episodeNumber.toString()), finished.takeIf { more })
+        PlayerControls(state, progress.mediaTitle, progress.label().orEmpty(), finished.takeIf { more })
     }
 }

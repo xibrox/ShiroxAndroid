@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import java.io.IOException
+import dev.shirox.core.ModuleManifest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -196,15 +197,10 @@ fun ModulesScreen(paste: Boolean = false) {
                     Modifier.animateItem().fillMaxWidth().clip(tileShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), Alignment.Center) {
-                        // Stands in for an icon that doesn't load.
-                        Text(m.manifest.sourceName.take(1), style = MaterialTheme.typography.titleMedium)
-                        AsyncImage(m.manifest.iconUrl, null, Modifier.fillMaxSize())
-                    }
+                    ModuleIcon(m.manifest)
                     Column(Modifier.weight(1f)) {
                         Text(m.manifest.sourceName, style = MaterialTheme.typography.titleMedium)
-                        val facts = listOfNotNull(m.manifest.version, m.manifest.language, m.manifest.quality)
-                        Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(m.manifest.facts(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton({ removing = m }, Modifier) { Icon(Icons.Filled.Delete, stringResource(R.string.modules_remove)) }
                 }
@@ -212,5 +208,16 @@ fun ModulesScreen(paste: Boolean = false) {
         }
     }
 }
+
+@Composable
+private fun ModuleIcon(manifest: ModuleManifest) = Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), Alignment.Center) {
+    // Stands in for an icon that doesn't load.
+    Text(manifest.sourceName.take(1), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+    AsyncImage(manifest.iconUrl, null, Modifier.fillMaxSize())
+}
+
+/** "Movies & Shows · English · 1080p · 1.0.2" */
+@Composable
+private fun ModuleManifest.facts(): String = (kinds().map { stringResource(it.label) } + listOfNotNull(language, quality, version).filter { it.isNotBlank() }).joinToString(" · ")
 
 internal fun isWebLink(text: String) = text.length < 2000 && text.none { it.isWhitespace() } && Regex("https?://[^/]+.*", RegexOption.IGNORE_CASE).matches(text)

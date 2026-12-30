@@ -88,6 +88,10 @@ object Settings {
         all.forEach { it.load() }
     }
 
+    /** The module a kind was last looked for on, which comes first the next time. */
+    fun lastModule(kind: ModuleKind): String? = prefs.getString("lastModule.$kind", null)
+    fun usedModule(kind: ModuleKind, id: String) = prefs.edit().putString("lastModule.$kind", id).apply()
+
     /** How manga opens, chosen in the reader. */
     var readingMode by choice("mangaReadingMode", ReadingMode.vertical)
     /** How wide a scrolling chapter is on a screen with room to spare, chosen in the reader. */

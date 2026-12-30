@@ -41,7 +41,7 @@
     <string name="modules_paste_note_tv">From the link you copied, or sent from your phone.</string>
     <string name="modules_paste_empty">No link is copied. Copy the module\'s JSON link, then paste again.</string>
     <string name="modules_paste_phone">Scan the code with a phone on this Wi-Fi and paste the module\'s link there. Or open %1$s on the phone.</string>
-    <string name="modules_paste_got">Got the link. Press Add to install the module.</string>
+    <string name="modules_paste_got">Got the link. Press Add.</string>
     <string name="modules_paste_added">The module is added.</string>
     <string name="modules_drop_note">Paste the module\'s JSON link. It appears on the TV, where you add it.</string>
     <string name="modules_drop_refused">That isn\'t a link.</string>
@@ -260,4 +260,35 @@
     <string name="subtitles_earlier">%1$s s earlier</string>
     <string name="subtitles_make_earlier">Earlier</string>
     <string name="subtitles_make_later">Later</string>
+    <string name="titles_movies">Movies</string>
+    <string name="titles_shows">Shows</string>
+    <string name="titles_popular">Popular Now</string>
+    <string name="titles_new">New This Year</string>
+    <string name="titles_action">Action</string>
+    <string name="titles_comedy">Comedy</string>
+    <string name="titles_drama">Drama</string>
+    <string name="titles_scifi">Science Fiction</string>
+    <string name="titles_animation">Animation</string>
+    <string name="titles_horror">Horror</string>
+    <string name="titles_crime">Crime</string>
+    <string name="titles_no_modules">Add a module for movies and shows to watch from.</string>
+    <plurals name="title_seasons">
+        <item quantity="one">%1$d season</item>
+        <item quantity="other">%1$d seasons</item>
+    </plurals>
+    <string name="title_continue">Continue</string>
+    <string name="title_continue_episode">Continue %1$s</string>
+    <string name="title_other_module">Another Module</string>
+    <string name="title_starting">Finding a stream…</string>
+    <string name="episodes_season">Season %1$d</string>
+    <string name="episodes_in_season">S%1$d · %2$s</string>
+    <string name="error_titles">Couldn\'t reach the movie catalogue. Check your connection.</string>
+    <string name="search_placeholder_titles">Search movies and shows</string>
+    <string name="search_placeholder_live">Search channels</string>
+    <string name="modules_titles">Movies &amp; Shows</string>
+    <string name="modules_live">Live</string>
+    <string name="anilist_sign_in_as">Sign in to AniList as %1$s?</string>
+    <string name="anilist_link_drop_hint_phone">Easier on a phone? Scan this on the same Wi-Fi to sign in there. Or open %1$s.</string>
+    <string name="link_drop_open_anilist">1. Sign in on AniList and copy the code</string>
+    <string name="link_drop_note_code">2. Paste the code here. A link from AniList\'s email works too.</string>
 </resources>

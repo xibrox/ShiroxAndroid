@@ -215,14 +215,14 @@ fun ContinueRow(open: (Screen) -> Unit, first: Boolean = false) {
     val spot = LocalSpot.current
     PosterRow(stringResource(R.string.home_continue_watching)) {
             itemsIndexed(items, key = { _, it -> it.showKey }) { i, item ->
-                val episode = stringResource(R.string.episodes_number, item.episodeNumber.toString())
-                val show = ShowInfo(item.anilistId, item.mediaTitle, item.imageUrl, item.totalEpisodes, item.isAiring)
+                val episode = item.label()
+                val show = item.show()
                 MediaCard(
                     item.mediaTitle, item.imageUrl, { open(Screen.Episodes(item.moduleId!!, item.detailHref!!, show, item)) }, Modifier.width(posterWidth).animateItem(),
                     hero = "watching:${item.showKey}",
                     note = episode,
                     progress = (item.watchedSeconds / item.totalSeconds).toFloat().takeIf { item.totalSeconds > 0 },
-                    first = first && i == 0, onFocus = { spot(Spot(item.anilistId, item.mediaTitle, item.imageUrl, episode)) },
+                    first = first && i == 0, onFocus = { spot(item.spot(episode)) },
                     onLongClick = { removing = item },
                 )
             }
@@ -249,7 +249,7 @@ fun ReadingRow(open: (Screen) -> Unit, first: Boolean = false) {
                     hero = "reading:${item.moduleId}${item.mangaHref}",
                     note = item.chapterName,
                     progress = (item.page + 1f) / item.totalPages,
-                    first = first && i == 0, onFocus = { spot(Spot(null, item.title, item.imageUrl, item.chapterName)) },
+                    first = first && i == 0, onFocus = { spot(Spot(item.moduleId + item.mangaHref, item.title, item.chapterName, poster = item.imageUrl)) },
                     onLongClick = { removing = item },
                 )
             }
