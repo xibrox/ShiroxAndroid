@@ -7,19 +7,32 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -38,13 +51,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import kotlin.properties.ReadWriteProperty
@@ -138,38 +156,22 @@ object Settings {
 
 @Composable
 fun SettingsScreen(open: (Screen) -> Unit) {
-    Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = if (isTv()) 48.dp else 24.dp)) {
+    if (isTv()) return TvSettings(open)
+    Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         TopBar(stringResource(R.string.settings_title), back = false)
         Column(Modifier.widthIn(max = 800.dp).edges(), Arrangement.spacedBy(12.dp)) {
             Tile(
-                stringResource(R.string.modules_title), { open(Screen.ModuleList()) }, Modifier.remembersFocus("modules", first = true),
+                stringResource(R.string.modules_title), { open(Screen.ModuleList()) },
                 trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = faint()) },
             )
             Tile(
-                stringResource(R.string.modules_paste), { open(Screen.ModuleList(paste = true)) }, Modifier.remembersFocus("paste"),
-                note = stringResource(if (isTv()) R.string.modules_paste_note_tv else R.string.modules_paste_note),
+                stringResource(R.string.modules_paste), { open(Screen.ModuleList(paste = true)) },
+                note = stringResource(R.string.modules_paste_note),
                 trailing = { Icon(Icons.Filled.Add, null, tint = faint()) },
             )
 
             Heading(R.string.settings_playback)
-            Toggle(R.string.settings_auto_skip, R.string.settings_auto_skip_note, Settings.autoSkip) { Settings.autoSkip = it }
-            Toggle(R.string.settings_auto_next_episode, R.string.settings_auto_next_episode_note, Settings.autoNextEpisode) { Settings.autoNextEpisode = it }
-            Toggle(R.string.settings_same_stream, R.string.settings_same_stream_note, Settings.sameStream) { Settings.sameStream = it }
-            Group(stringResource(R.string.settings_quality)) {
-                Chips(Settings.qualities, Settings.quality, { if (it == "auto") stringResource(R.string.player_automatic) else stringResource(R.string.player_height, it.toInt()) }) { Settings.quality = it }
-                Note(stringResource(R.string.settings_quality_note))
-            }
-            Group(stringResource(R.string.settings_audio_language)) {
-                Chips(Settings.audioLanguages, Settings.audioLanguage, { stringResource(when (it) { "ja" -> R.string.settings_audio_japanese; "en" -> R.string.settings_title_english; else -> R.string.player_automatic }) }) { Settings.audioLanguage = it }
-                Note(stringResource(R.string.settings_audio_language_note))
-            }
-            Group(stringResource(R.string.settings_skip_length)) {
-                Chips(Settings.skipLengths, Settings.skipLength, { stringResource(R.string.settings_seconds, it) }) { Settings.skipLength = it }
-            }
-            Group(stringResource(R.string.settings_watched)) {
-                Chips(Settings.watchedChoices, Settings.watched, { stringResource(R.string.settings_percent, it) }) { Settings.watched = it }
-                Note(stringResource(R.string.settings_watched_note))
-            }
+            PlaybackSettings()
 
             Heading(R.string.player_subtitles)
             Column(Modifier.fillMaxWidth().clip(tileShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp), Arrangement.spacedBy(12.dp)) {
@@ -177,40 +179,143 @@ fun SettingsScreen(open: (Screen) -> Unit) {
             }
 
             Heading(R.string.settings_library)
-            Group(stringResource(R.string.settings_title_language)) {
-                Chips(Settings.titleLanguages, Settings.titlePriority.first(), {
-                    stringResource(when (it) { "english" -> R.string.settings_title_english; "romaji" -> R.string.settings_title_romaji; else -> R.string.settings_title_native })
-                }) { Settings.showTitleFirst(it) }
-                Note(stringResource(R.string.settings_title_language_note))
-            }
-            Group(stringResource(R.string.settings_anilist)) {
-                val account = Account.current
-                Note(
-                    when {
-                        account == null -> stringResource(R.string.settings_anilist_note)
-                        account.refused -> stringResource(R.string.anilist_refused)
-                        else -> stringResource(R.string.settings_anilist_signed_in, account.name)
-                    },
-                    if (account?.refused == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
-                    if (account == null || account.refused) {
-                        Button(onClick = { open(Screen.AniListLogin) }, modifier = Modifier) {
-                            Text(stringResource(if (account == null) R.string.settings_anilist_sign_in else R.string.settings_anilist_sign_in_again))
-                        }
-                    }
-                    if (account != null) {
-                        OutlinedButton(onClick = { Account.signOut() }, modifier = Modifier) { Text(stringResource(R.string.settings_anilist_sign_out)) }
-                    }
-                }
-            }
+            TitleSettings()
+            Group(stringResource(R.string.settings_anilist)) { AniListSettings { open(Screen.AniListLogin) } }
 
             Heading(R.string.settings_app)
-            ClearCache()
-            val context = LocalContext.current
-            Note(stringResource(R.string.settings_version, remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }))
+            AppSettings()
         }
     }
+}
+
+/** What a tile on a TV's settings page opens in a panel. */
+private enum class Section(val label: Int) { PLAYBACK(R.string.settings_playback), SUBTITLES(R.string.player_subtitles), LIBRARY(R.string.settings_library), ANILIST(R.string.settings_anilist), APP(R.string.settings_app) }
+
+/** The Apple app's tiles, each saying how things are, instead of one long list to go down with a remote. */
+@Composable
+private fun TvSettings(open: (Screen) -> Unit) {
+    var section by remember { mutableStateOf<Section?>(null) }
+    val modules = remember { Modules.list().size }
+    Column {
+        TopBar(stringResource(R.string.settings_title), back = false)
+        LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(LocalEdges.current.start, 12.dp, LocalEdges.current.end, 40.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item { SettingsTile(R.string.modules_title, painterResource(R.drawable.ic_module), pluralStringResource(R.plurals.modules_installed, modules, modules), first = true) { open(Screen.ModuleList()) } }
+            item { SettingsTile(R.string.modules_paste, rememberVectorPainter(Icons.Filled.Add), stringResource(R.string.modules_paste_note_tv)) { open(Screen.ModuleList(paste = true)) } }
+            items(Section.entries) { each ->
+                val icon = when (each) {
+                    Section.PLAYBACK -> rememberVectorPainter(Icons.Filled.PlayArrow)
+                    Section.SUBTITLES -> painterResource(R.drawable.ic_subtitles)
+                    Section.LIBRARY -> rememberVectorPainter(Icons.AutoMirrored.Filled.List)
+                    Section.ANILIST -> rememberVectorPainter(Icons.Filled.Person)
+                    Section.APP -> rememberVectorPainter(Icons.Filled.Info)
+                }
+                val now = when (each) {
+                    Section.PLAYBACK -> stringResource(R.string.settings_playback_now)
+                    Section.SUBTITLES -> stringResource(Settings.subtitleSize.label)
+                    Section.LIBRARY -> stringResource(R.string.settings_title_language)
+                    Section.ANILIST -> Account.current?.let { if (it.refused) stringResource(R.string.settings_anilist_sign_in_again) else it.name } ?: stringResource(R.string.settings_anilist_sign_in)
+                    Section.APP -> version()
+                }
+                SettingsTile(each.label, icon, now) { section = each }
+            }
+        }
+    }
+    section?.let { each ->
+        SidePanel(stringResource(each.label), { section = null }) {
+            Column(Modifier.startsFocused().focusGroup().verticalScroll(rememberScrollState()).padding(vertical = 4.dp), Arrangement.spacedBy(12.dp)) {
+                when (each) {
+                    Section.PLAYBACK -> PlaybackSettings()
+                    Section.SUBTITLES -> Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) { SubtitleLook() }
+                    Section.LIBRARY -> TitleSettings()
+                    Section.ANILIST -> Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                        AniListSettings {
+                            section = null
+                            open(Screen.AniListLogin)
+                        }
+                    }
+                    Section.APP -> AppSettings()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTile(title: Int, icon: Painter, now: String, first: Boolean = false, click: () -> Unit) =
+    TvSurface(click, Modifier.remembersFocus("settings:$title", first), Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp), grow = 1.04f) {
+        Column(Modifier.height(112.dp).padding(16.dp)) {
+            Icon(icon, null, Modifier.size(26.dp))
+            Spacer(Modifier.weight(1f))
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(now, color = faint(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+
+@Composable
+private fun version(): String {
+    val context = LocalContext.current
+    return stringResource(R.string.settings_version, remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() })
+}
+
+@Composable
+private fun PlaybackSettings() {
+    Toggle(R.string.settings_auto_skip, R.string.settings_auto_skip_note, Settings.autoSkip) { Settings.autoSkip = it }
+    Toggle(R.string.settings_auto_next_episode, R.string.settings_auto_next_episode_note, Settings.autoNextEpisode) { Settings.autoNextEpisode = it }
+    Toggle(R.string.settings_same_stream, R.string.settings_same_stream_note, Settings.sameStream) { Settings.sameStream = it }
+    Group(stringResource(R.string.settings_quality)) {
+        Chips(Settings.qualities, Settings.quality, { if (it == "auto") stringResource(R.string.player_automatic) else stringResource(R.string.player_height, it.toInt()) }) { Settings.quality = it }
+        Note(stringResource(R.string.settings_quality_note))
+    }
+    Group(stringResource(R.string.settings_audio_language)) {
+        Chips(Settings.audioLanguages, Settings.audioLanguage, { stringResource(when (it) { "ja" -> R.string.settings_audio_japanese; "en" -> R.string.settings_title_english; else -> R.string.player_automatic }) }) { Settings.audioLanguage = it }
+        Note(stringResource(R.string.settings_audio_language_note))
+    }
+    Group(stringResource(R.string.settings_skip_length)) {
+        Chips(Settings.skipLengths, Settings.skipLength, { stringResource(R.string.settings_seconds, it) }) { Settings.skipLength = it }
+    }
+    Group(stringResource(R.string.settings_watched)) {
+        Chips(Settings.watchedChoices, Settings.watched, { stringResource(R.string.settings_percent, it) }) { Settings.watched = it }
+        Note(stringResource(R.string.settings_watched_note))
+    }
+}
+
+@Composable
+private fun TitleSettings() {
+    Group(stringResource(R.string.settings_title_language)) {
+        Chips(Settings.titleLanguages, Settings.titlePriority.first(), {
+            stringResource(when (it) { "english" -> R.string.settings_title_english; "romaji" -> R.string.settings_title_romaji; else -> R.string.settings_title_native })
+        }) { Settings.showTitleFirst(it) }
+        Note(stringResource(R.string.settings_title_language_note))
+    }
+}
+
+@Composable
+private fun AniListSettings(signIn: () -> Unit) {
+    val account = Account.current
+    Note(
+        when {
+            account == null -> stringResource(R.string.settings_anilist_note)
+            account.refused -> stringResource(R.string.anilist_refused)
+            else -> stringResource(R.string.settings_anilist_signed_in, account.name)
+        },
+        if (account?.refused == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+        if (account == null || account.refused) {
+            Button(onClick = signIn, modifier = Modifier) {
+                Text(stringResource(if (account == null) R.string.settings_anilist_sign_in else R.string.settings_anilist_sign_in_again))
+            }
+        }
+        if (account != null) {
+            OutlinedButton(onClick = { Account.signOut() }, modifier = Modifier) { Text(stringResource(R.string.settings_anilist_sign_out)) }
+        }
+    }
+}
+
+@Composable
+private fun AppSettings() {
+    ClearCache()
+    Box(Modifier.padding(horizontal = if (isTv()) 16.dp else 0.dp)) { Note(version()) }
 }
 
 /** Artwork is all that is kept outside the library and the downloads, and it comes back as it is looked at. */
@@ -278,7 +383,7 @@ private fun Toggle(title: Int, note: Int, on: Boolean, set: (Boolean) -> Unit) =
 
 @Composable
 private fun Group(title: String, content: @Composable () -> Unit) =
-    Column(Modifier.fillMaxWidth().clip(tileShape).background(MaterialTheme.colorScheme.surfaceContainer).animateContentSize().padding(16.dp), Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().clip(tileShape).background(if (isTv()) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer).animateContentSize().padding(16.dp), Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         content()
     }

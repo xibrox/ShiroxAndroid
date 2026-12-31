@@ -31,8 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -196,7 +194,7 @@ private fun Hero(spot: Spot?, at: Int, count: Int, modifier: Modifier, turn: (In
         SpotFade(spot, Modifier, Alignment.BottomStart) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TitleMark(it.title, it.logo, MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold), Modifier.widthIn(max = 640.dp))
-                SpotLine(it, genres = false)
+                SpotLine(it, genres = true)
             }
         }
         // One button for all of them, so the remote stays where it is. Sideways turns the page.
@@ -217,22 +215,17 @@ private fun Hero(spot: Spot?, at: Int, count: Int, modifier: Modifier, turn: (In
             Text(stringResource(R.string.detail_watch), Modifier.padding(start = 6.dp))
         }
         SpotFade(spot, Modifier, Alignment.TopStart) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GenreChips(it.genres)
-                Text(
-                    it.text.orEmpty(), Modifier.widthIn(max = 560.dp), style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
-                    color = Color.White.copy(alpha = 0.75f), minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                it.text.orEmpty(), Modifier.widthIn(max = 560.dp), style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+                color = Color.White.copy(alpha = 0.75f), minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
         }
         if (count > 1) {
-            Row(Modifier.graphicsLayer { alpha = if (spot == null) 0f else 1f }.clearAndSetSemantics {}, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(18.dp), Color.White.copy(alpha = if (at > 0) 0.8f else 0.25f))
+            Row(Modifier.padding(top = 4.dp).graphicsLayer { alpha = if (spot == null) 0f else 1f }.clearAndSetSemantics {}, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                 repeat(count) { i ->
                     val width by animateDpAsState(if (i == at) 18.dp else 5.dp, label = "dot")
                     Box(Modifier.width(width).height(5.dp).background(Color.White.copy(alpha = if (i == at) 1f else 0.4f), CircleShape))
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), Color.White.copy(alpha = 0.8f))
             }
         }
     }
@@ -248,12 +241,15 @@ fun TvPage(spot: Spot, body: @Composable ColumnScope.() -> Unit, below: (@Compos
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     var down by remember { mutableStateOf(false) }
+    val top by animateFloatAsState(if (down) 0f else 1f, tween(260), label = "top")
     Box(Modifier.fillMaxSize()) {
-        Backdrop(spot, if (down) 0.35f else 1f)
+        Backdrop(spot, if (down) 0.6f else 1f, artworkTint(spot.poster).ink)
+        // What the page is about stays in sight above its rows, as on Home.
+        if (down) Told(spot)
         CompositionLocalProvider(LocalBringIntoViewSpec provides Still) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Column(
-                    Modifier.edges().heightIn(min = if (below == null) 500.dp else 456.dp).widthIn(max = 640.dp).padding(top = 48.dp, bottom = 16.dp).onFocusChanged {
+                    Modifier.edges().heightIn(min = if (below == null) 500.dp else 456.dp).widthIn(max = 640.dp).padding(top = 48.dp, bottom = 16.dp).graphicsLayer { alpha = top }.onFocusChanged {
                         if (it.hasFocus) {
                             down = false
                             scope.launch { scroll.animateScrollTo(0, tween(380)) }
@@ -294,9 +290,8 @@ fun TvDetail(screen: Screen.Detail, state: Load<Media>, open: (Screen) -> Unit) 
             Load.Loading -> DetailBones()
             is Load.Failed -> Box(Modifier.height(200.dp)) { ErrorView(state.error, state.retry) }
             is Load.Ready -> {
-                Facts(state.value)
+                FactsLine(state.value.averageScore?.let { "$it%" }, state.value.facts() + state.value.genres.take(3), spot.poster)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { DetailButtons(state.value, screen.title, open) }
-                GenreChips(state.value.genres)
                 state.value.description?.let { TvSynopsis(screen.title, anilistPlainDescription(it)) }
             }
         }
@@ -318,7 +313,7 @@ internal fun TvSynopsis(title: String, text: String) {
             onTextLayout = { if (it.hasVisualOverflow) longer = true },
         )
     }
-    if (longer) TvSurface({ reading = true }, Modifier.offset(x = (-14).dp).remembersFocus("synopsis"), Color.Transparent, tileShape, ink = MaterialTheme.colorScheme.secondary, grow = 1f, content = short)
+    if (longer) TvSurface({ reading = true }, Modifier.offset(x = (-14).dp).remembersFocus("synopsis"), Color.Transparent, tileShape, ink = MaterialTheme.colorScheme.secondary, grow = 1f, lit = Color.White.copy(alpha = 0.16f), content = short)
     else CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.secondary) { short() }
     if (reading) {
         SidePanel(title, { reading = false }) {
@@ -334,7 +329,7 @@ internal fun TvSynopsis(title: String, text: String) {
                     }
                     if (it.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(by) }
                     true
-                }.focusable().verticalScroll(scroll),
+                }.focusable().verticalScroll(scroll).padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
             )
         }

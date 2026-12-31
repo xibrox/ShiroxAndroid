@@ -533,7 +533,7 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
 
     panel?.let { open ->
         SidePanel(stringResource(open.label), { panel = null }) {
-            if (open == Panel.STYLE) return@SidePanel Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            if (open == Panel.STYLE) return@SidePanel Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = if (tv) 16.dp else 0.dp), Arrangement.spacedBy(12.dp)) {
                 SubtitleTiming(state)
                 SubtitleLook()
             }

@@ -109,13 +109,11 @@ fun Facts(media: Media) = Column(Modifier.appear(), Arrangement.spacedBy(4.dp)) 
             Text(stringResource(R.string.detail_score, it), style = MaterialTheme.typography.titleSmall)
         }
     }
-    val facts = listOfNotNull(
-        statusLabel(media.status),
-        media.episodes?.let { pluralStringResource(R.plurals.detail_episodes, it, it) },
-        media.seasonYear?.toString(),
-    )
-    Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(media.facts().joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
+
+@Composable
+fun Media.facts() = listOfNotNull(statusLabel(status), episodes?.let { pluralStringResource(R.plurals.detail_episodes, it, it) }, seasonYear?.toString())
 
 @Composable
 fun DetailBones() = Column(Modifier.padding(if (isTv()) 0.dp else 16.dp), Arrangement.spacedBy(12.dp)) {

@@ -95,9 +95,8 @@ fun TitleScreen(screen: Screen.TitlePage, open: (Screen) -> Unit) {
                 Load.Loading -> DetailBones()
                 is Load.Failed -> Box(Modifier.height(200.dp)) { ErrorView(it.error, it.retry) }
                 is Load.Ready -> {
-                    SpotLine(it.value.spot(seasonsNote(it.value)), genres = false)
+                    SpotLine(it.value.spot(seasonsNote(it.value)), genres = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { WatchButtons(it.value.show(), open) }
-                    GenreChips(it.value.genres)
                     it.value.description?.let { text -> TvSynopsis(it.value.name, text) }
                 }
             }

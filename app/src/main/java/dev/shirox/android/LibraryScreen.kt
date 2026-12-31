@@ -52,6 +52,7 @@ fun LibraryScreen(open: (Screen) -> Unit) {
     var manga by rememberSaveable { mutableStateOf(false) }
     val list by load(Account.listKey(manga)) { Account.list(manga) }
     var chosen by rememberSaveable { mutableStateOf(ListStatus.CURRENT) }
+    if (isTv()) Ground((list as? Load.Ready)?.value?.firstOrNull { it.status == chosen }?.media?.coverLarge)
     Column(Modifier.systemBarsPadding()) {
         TopBar(stringResource(R.string.library_title), back = false)
         KindChips(manga) { manga = it }

@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -111,6 +112,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withStarted
@@ -121,8 +123,8 @@ import dev.shirox.core.AniListClient
 import dev.shirox.core.AniListException
 import dev.shirox.core.Media
 import dev.shirox.core.MediaTitle
-import dev.shirox.core.TitleException
 import dev.shirox.core.ModuleException
+import dev.shirox.core.TitleException
 import dev.shirox.core.WatchLibrary
 import dev.shirox.core.anilistDisplayTitle
 import java.util.concurrent.ConcurrentHashMap
@@ -283,10 +285,10 @@ val tileShape = RoundedCornerShape(16.dp)
 
 /** Cover art. The copy already in memory shows until a sharper one is there, so it never blinks. */
 @Composable
-fun Cover(url: String?, description: String?, modifier: Modifier = Modifier) {
+fun Cover(url: String?, description: String?, modifier: Modifier = Modifier, missing: () -> Unit = {}) {
     val context = LocalContext.current
     val image = remember(url) { ImageRequest.Builder(context).data(url).memoryCacheKey(url).placeholderMemoryCacheKey(url).crossfade(250).build() }
-    AsyncImage(image, description, modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentScale = ContentScale.Crop)
+    AsyncImage(image, description, modifier.background(MaterialTheme.colorScheme.surfaceContainer), onError = { missing() }, contentScale = ContentScale.Crop)
 }
 
 /**
@@ -402,7 +404,7 @@ fun Tile(
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 5.dp), LocalContentColor.current)
         }
     }
-    if (isTv()) TvSurface(onClick, modifier, Color.White.copy(alpha = 0.09f), tileShape, ink = color, grow = 1.015f, content = content)
+    if (isTv()) TvSurface(onClick, modifier, LocalTile.current, tileShape, ink = color, grow = 1.015f, content = content)
     else Surface(onClick, modifier.press(), true, tileShape, MaterialTheme.colorScheme.surfaceContainerHigh, color, content = content)
 }
 
@@ -439,7 +441,7 @@ fun BackButton(modifier: Modifier = Modifier) {
 @Composable
 fun SearchField(text: String, change: (String) -> Unit, placeholder: Int, modifier: Modifier = Modifier, first: Boolean = true, search: () -> Unit) {
     val tv = isTv()
-    TvTyping(text, stringResource(placeholder), Icons.Filled.Search, modifier.fillMaxWidth().edges().padding(vertical = 8.dp), first) { typing, done -> TextField(
+    TvTyping(text, stringResource(placeholder), Icons.Filled.Search, modifier.edges().widthIn(max = if (tv) 520.dp else Dp.Unspecified).fillMaxWidth().padding(top = if (tv) 14.dp else 8.dp, bottom = 8.dp), first) { typing, done -> TextField(
         value = text,
         onValueChange = change,
         placeholder = { Text(stringResource(placeholder)) },

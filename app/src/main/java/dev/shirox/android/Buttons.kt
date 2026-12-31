@@ -40,14 +40,14 @@ import androidx.compose.ui.unit.dp
 // Material's buttons under their own names, which the app uses instead of Material's: on a phone they
 // give under a finger, and on a TV the one the remote is on turns white, which shows from the sofa.
 
-/** Anything a remote can press: [rest] until it's focused, then white with black on it. */
+/** Anything a remote can press: [rest] until it's focused, then white with black on it, or [lit] with white. */
 @Composable
-fun TvSurface(onClick: () -> Unit, modifier: Modifier, rest: Color, shape: Shape, enabled: Boolean = true, ink: Color = Color.White, grow: Float = 1.05f, content: @Composable () -> Unit) {
+fun TvSurface(onClick: () -> Unit, modifier: Modifier, rest: Color, shape: Shape, enabled: Boolean = true, ink: Color = Color.White, grow: Float = 1.05f, lit: Color = Color.White, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsPressedAsState()
-    val color by animateColorAsState(if (focused) Color.White else rest, tween(140), label = "surface")
-    val on by animateColorAsState(if (focused) Color.Black else ink, tween(140), label = "ink")
+    val color by animateColorAsState(if (focused) lit else rest, tween(140), label = "surface")
+    val on by animateColorAsState(if (!focused) ink else if (lit == Color.White) Color.Black else Color.White, tween(140), label = "ink")
     val scale by animateFloatAsState(if (pressed) 0.97f else if (focused) grow else 1f, tween(140), label = "grow")
     // Only what is inside grows, so a list has no moving edges to follow.
     Box(
@@ -103,8 +103,8 @@ fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> 
     if (!isTv()) return androidx.compose.material3.FilterChip(selected, onClick, label, modifier.press(), leadingIcon = leadingIcon)
     val chosen = selected
     TvSurface(
-        onClick, modifier.semantics { this.selected = chosen }, Color.White.copy(alpha = if (chosen) 0.24f else 0.07f), CircleShape,
-        ink = if (chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        onClick, modifier.semantics { this.selected = chosen }, Color.White.copy(alpha = if (chosen) 0.16f else 0f), CircleShape,
+        ink = Color.White.copy(alpha = if (chosen) 1f else 0.6f),
     ) {
         ProvideTextStyle(MaterialTheme.typography.labelLarge) {
             Row(Modifier.heightIn(min = 36.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {

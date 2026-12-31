@@ -2,6 +2,7 @@ package dev.shirox.android
 
 import android.util.Log
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,8 +42,8 @@ import dev.shirox.core.AnimeArtwork
 import dev.shirox.core.Media
 import dev.shirox.core.Title
 import dev.shirox.core.WatchProgress
-import dev.shirox.core.animeArtwork
 import dev.shirox.core.anilistPlainDescription
+import dev.shirox.core.animeArtwork
 import dev.shirox.core.titleDetails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -156,20 +157,26 @@ fun TitleMark(title: String, logo: String?, style: TextStyle, modifier: Modifier
     }
 }
 
-/** The score with its star, and what else fits on the line. */
+/** The score with its star and the other facts, in the artwork's own colour. */
 @Composable
-fun SpotLine(spot: Spot, genres: Boolean) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-    val score = spot.score
-    if (score != null) {
-        Icon(Icons.Filled.Star, null, Modifier.size(16.dp), Color.White)
-        Text(score, style = MaterialTheme.typography.titleSmall)
-    }
-    val rest = listOfNotNull(spot.note) + spot.facts + if (genres) spot.genres.take(3) else emptyList()
-    if (rest.isNotEmpty()) {
-        Text((if (score != null) "·  " else "") + rest.joinToString("  ·  "), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun SpotLine(spot: Spot, genres: Boolean) = FactsLine(spot.score, listOfNotNull(spot.note) + spot.facts + if (genres) spot.genres.take(3) else emptyList(), spot.poster)
+
+@Composable
+fun FactsLine(score: String?, facts: List<String>, poster: String?) {
+    if (score == null && facts.isEmpty()) return
+    val color by animateColorAsState(artworkTint(poster).accent, label = "facts")
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (score != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Star, null, Modifier.size(16.dp), color)
+                Text(score, color = color, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        for (fact in facts) Text(fact, color = color, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/** On a phone's page; a TV has them among the facts. */
 @Composable
 fun GenreChips(genres: List<String>) {
     if (genres.isEmpty()) return

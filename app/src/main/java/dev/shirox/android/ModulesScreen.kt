@@ -7,12 +7,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,14 +43,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import java.io.IOException
 import dev.shirox.core.ModuleManifest
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -108,93 +111,81 @@ fun ModulesScreen(paste: Boolean = false) {
         paste()
     }
 
-    Column(Modifier.systemBarsPadding().padding(top = if (tv) 24.dp else 0.dp).edges()) {
-        removing?.let { m ->
-            RemoveDialog(stringResource(R.string.modules_remove_ask, m.manifest.sourceName), stringResource(R.string.modules_remove_ask_note), { removing = null }) {
-                Modules.remove(m.id)
-                modules = Modules.list()
-            }
+    removing?.let { m ->
+        RemoveDialog(stringResource(R.string.modules_remove_ask, m.manifest.sourceName), stringResource(R.string.modules_remove_ask_note), { removing = null }) {
+            Modules.remove(m.id)
+            modules = Modules.list()
         }
-        Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            BackButton()
-            Text(stringResource(R.string.modules_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            OutlinedButton(
-                enabled = modules.isNotEmpty() && !updating,
-                modifier = Modifier,
-                onClick = {
-                    updating = true
-                    updateResult = null
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) { Modules.update() }
+    }
+    val update = @Composable {
+        OutlinedButton(
+            enabled = modules.isNotEmpty() && !updating,
+            modifier = Modifier,
+            onClick = {
+                updating = true
+                updateResult = null
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) { Modules.update() }
+                    modules = Modules.list()
+                    updateResult = result
+                    updating = false
+                }
+            },
+        ) {
+            if (updating) CircularProgressIndicator(Modifier.size(18.dp)) else Text(stringResource(R.string.modules_check_for_updates))
+        }
+    }
+    val field = @Composable { modifier: Modifier ->
+        TvTyping(url, stringResource(R.string.modules_url_placeholder), Icons.Filled.Add, modifier) { typing, _ -> OutlinedTextField(
+            value = url,
+            onValueChange = { url = it },
+            placeholder = { Text(stringResource(R.string.modules_url_placeholder)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = typing,
+        ) }
+    }
+    val button = @Composable {
+        Button(
+            // Not disabled while adding: a remote would lose its place.
+            enabled = url.isNotBlank(),
+            modifier = Modifier.focusRequester(add),
+            onClick = add@{
+                if (adding) return@add
+                adding = true
+                failure = null
+                pasted = null
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { Modules.install(url.trim()) }
                         modules = Modules.list()
-                        updateResult = result
-                        updating = false
+                        url = ""
+                        pasted = context.getString(R.string.modules_paste_added)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failure = e
+                    } finally {
+                        adding = false
                     }
-                },
-            ) {
-                if (updating) CircularProgressIndicator(Modifier.size(18.dp)) else Text(stringResource(R.string.modules_check_for_updates))
-            }
+                }
+            },
+        ) {
+            if (adding) CircularProgressIndicator(Modifier.size(18.dp)) else Text(stringResource(R.string.modules_add))
         }
-        updateResult?.let { (updated, failed) ->
-            val lines = listOfNotNull(
-                if (updated > 0) pluralStringResource(R.plurals.modules_updated, updated, updated) else null,
-                if (failed > 0) pluralStringResource(R.plurals.modules_update_failed, failed, failed) else null,
-            ).ifEmpty { listOf(stringResource(R.string.modules_up_to_date)) }
-            Text(lines.joinToString("\n"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-        }
-        Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            TvTyping(url, stringResource(R.string.modules_url_placeholder), Icons.Filled.Add, Modifier.weight(1f)) { typing, _ -> OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                placeholder = { Text(stringResource(R.string.modules_url_placeholder)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = typing,
-            ) }
-            OutlinedButton(::paste, Modifier.padding(start = 12.dp)) { Text(stringResource(R.string.modules_paste_short)) }
-            Button(
-                // Not disabled while adding: a remote would lose its place.
-                enabled = url.isNotBlank(),
-                modifier = Modifier.padding(start = 12.dp).focusRequester(add),
-                onClick = add@{
-                    if (adding) return@add
-                    adding = true
-                    failure = null
-                    pasted = null
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { Modules.install(url.trim()) }
-                            modules = Modules.list()
-                            url = ""
-                            pasted = context.getString(R.string.modules_paste_added)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            failure = e
-                        } finally {
-                            adding = false
-                        }
-                    }
-                },
-            ) {
-                if (adding) CircularProgressIndicator(Modifier.size(18.dp)) else Text(stringResource(R.string.modules_add))
-            }
-        }
-        drop?.address?.let {
-            Row(Modifier.padding(bottom = 16.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
-                QrCode(it, 132.dp)
-                Text(stringResource(R.string.modules_paste_phone, it), Modifier.weight(1f))
-            }
-        }
+    }
+    val said = @Composable {
         pasted?.let { Text(it, Modifier.padding(bottom = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
         failure?.let { Text(errorMessage(it), Modifier.padding(bottom = 12.dp), MaterialTheme.colorScheme.error) }
+    }
+    val list = @Composable {
         if (modules.isEmpty()) {
             Text(stringResource(R.string.modules_empty), modifier = Modifier.padding(top = 16.dp))
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(modules, key = { it.id }) { m ->
                 Row(
-                    Modifier.animateItem().fillMaxWidth().clip(tileShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
+                    Modifier.animateItem().fillMaxWidth().clip(tileShape).background(if (tv) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer).padding(if (tv) 0.dp else 12.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                 ) {
                     ModuleIcon(m.manifest)
@@ -206,6 +197,54 @@ fun ModulesScreen(paste: Boolean = false) {
                 }
             }
         }
+    }
+
+    val updated = @Composable {
+        updateResult?.let { (updated, failed) ->
+            val lines = listOfNotNull(
+                if (updated > 0) pluralStringResource(R.plurals.modules_updated, updated, updated) else null,
+                if (failed > 0) pluralStringResource(R.plurals.modules_update_failed, failed, failed) else null,
+            ).ifEmpty { listOf(stringResource(R.string.modules_up_to_date)) }
+            Text(lines.joinToString("\n"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+    if (tv) {
+        Row(Modifier.edges().padding(top = 40.dp), Arrangement.spacedBy(48.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.modules_title), Modifier.padding(bottom = 20.dp), style = MaterialTheme.typography.headlineMedium)
+                list()
+            }
+            Column(Modifier.width(300.dp)) {
+                drop?.address?.let {
+                    QrCode(it, 132.dp)
+                    Text(stringResource(R.string.modules_paste_phone, it), Modifier.padding(top = 14.dp, bottom = 18.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+                field(Modifier.fillMaxWidth())
+                Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(::paste, Modifier) { Text(stringResource(R.string.modules_paste_short)) }
+                    button()
+                }
+                said()
+                update()
+                updated()
+            }
+        }
+        return
+    }
+    Column(Modifier.systemBarsPadding().edges()) {
+        Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            BackButton()
+            Text(stringResource(R.string.modules_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            update()
+        }
+        updated()
+        Row(Modifier.padding(vertical = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            field(Modifier.weight(1f))
+            OutlinedButton(::paste, Modifier) { Text(stringResource(R.string.modules_paste_short)) }
+            button()
+        }
+        said()
+        list()
     }
 }
 

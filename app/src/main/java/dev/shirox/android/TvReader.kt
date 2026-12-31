@@ -198,7 +198,7 @@ fun TvReaderBars(controls: TvReaderControls, first: FocusRequester) = with(contr
         }
         ReaderPanel.SETTINGS -> SidePanel(stringResource(R.string.reader_settings), { panel = null }) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (long) item { Text(stringResource(R.string.reader_long), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
+                if (long) item { Text(stringResource(R.string.reader_long), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
                 else items(ReadingMode.entries.size) { i ->
                     val each = ReadingMode.entries[i]
                     val chosen = Settings.readingMode == each

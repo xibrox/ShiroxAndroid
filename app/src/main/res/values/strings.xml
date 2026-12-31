@@ -35,10 +35,14 @@
     <string name="detail_all_episodes">All Episodes</string>
     <string name="modules_title">Modules</string>
     <string name="modules_add">Add</string>
+    <plurals name="modules_installed">
+        <item quantity="one">%1$d installed</item>
+        <item quantity="other">%1$d installed</item>
+    </plurals>
     <string name="modules_paste">Paste Module Link</string>
     <string name="modules_paste_short">Paste</string>
     <string name="modules_paste_note">Adds a module from the link you copied.</string>
-    <string name="modules_paste_note_tv">From the link you copied, or sent from your phone.</string>
+    <string name="modules_paste_note_tv">Copied here or sent from a phone</string>
     <string name="modules_paste_empty">No link is copied. Copy the module\'s JSON link, then paste again.</string>
     <string name="modules_paste_phone">Scan the code with a phone on this Wi-Fi and paste the module\'s link there. Or open %1$s on the phone.</string>
     <string name="modules_paste_got">Got the link. Press Add.</string>
@@ -76,6 +80,7 @@
     <string name="settings_title_romaji">Romaji</string>
     <string name="settings_title_native">Native</string>
     <string name="settings_title_language_note">Shown first when AniList has it; otherwise the next one.</string>
+    <string name="settings_playback_now">Skipping, quality and audio</string>
     <string name="settings_playback">Playback</string>
     <string name="settings_auto_skip">Skip Intros and Credits</string>
     <string name="settings_auto_skip_note">Openings, recaps, credits and previews are skipped where their times are known. When off, a button offers it.</string>

@@ -5,9 +5,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -46,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -60,6 +64,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -85,6 +90,7 @@ import kotlinx.coroutines.withContext
 /** Picks a module and finds the show on it, starting from the AniList title. */
 @Composable
 fun WatchScreen(show: ShowInfo, tried: String?, open: (Screen) -> Unit) {
+    if (isTv()) Ground(show.image)
     Column(Modifier.systemBarsPadding()) {
         TopBar(show.title)
         // Once: coming back means it wasn't the right one, or not on the right module.
@@ -181,6 +187,7 @@ fun watchedEpisodes(list: List<EpisodeLink>, links: Set<String>, byNumber: (Int)
 }
 
 /** A show's episodes on one module; choosing one finds its streams and plays. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: WatchProgress?, open: (Screen) -> Unit) {
     val title = show.title
@@ -334,13 +341,15 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         // Each season's episodes, by number.
         val known = remember(about, season) { about.filter { it.season == season + 1 }.associateBy { it.number.toDouble() } }
         val pictures = tv && list.any { known[it.number]?.image != null }
-        key(season) { LazyVerticalGrid(
+        // The row the remote is on comes to the top, with nothing cut off above it.
+        val pinned = with(LocalDensity.current) { Pinned(rowGap.toPx()) }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides if (pictures) pinned else LocalBringIntoViewSpec.current) { key(season) { LazyVerticalGrid(
             // Names need more room than numbers.
             columns = GridCells.Adaptive(if (pictures) 230.dp else if (tv && list.any { it.name() != null || known[it.number]?.name != null }) 260.dp else 150.dp),
             state = rememberLazyGridState(at),
-            contentPadding = if (tv) PaddingValues(start = 12.dp, end = edges.end, top = 40.dp, bottom = 40.dp) else PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = if (tv) PaddingValues(start = 12.dp, end = edges.end, top = if (pictures) rowGap else 40.dp, bottom = 40.dp) else PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (pictures) 20.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (pictures) rowGap else 10.dp),
         ) {
             itemsIndexed(list, key = { _, episode -> episode.href }) { i, episode ->
                 val number = episode.number.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
@@ -377,7 +386,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
                     },
                 )
             }
-        } }
+        } } }
     }
     val body = @Composable {
         LoadView(episodes, { TileBones() }) { list ->
@@ -385,20 +394,22 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         }
     }
     if (tv) {
-        Backdrop(show.artwork(), 0.35f)
+        val spot = show.artwork()
+        Backdrop(spot, 0.3f, artworkTint(show.image).ink)
         // The show stays in sight on the left while its episodes scroll.
         Row {
-            Column(Modifier.width(300.dp).fillMaxHeight().padding(start = LocalEdges.current.start, end = 20.dp, top = 40.dp), Arrangement.spacedBy(14.dp)) {
-                Cover(show.image, null, Modifier.width(150.dp).aspectRatio(2f / 3f).clip(posterShape))
-                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.width(300.dp).fillMaxHeight().padding(start = LocalEdges.current.start, end = 24.dp, top = 40.dp), Arrangement.spacedBy(16.dp)) {
+                // The artwork behind says it already, where there is one.
+                if (spot.picture == null) Cover(show.image, null, Modifier.width(150.dp).aspectRatio(2f / 3f).clip(posterShape))
+                TitleMark(title, spot.logo, MaterialTheme.typography.headlineMedium, height = 110.dp, width = 228.dp, lines = 4)
                 val count = (episodes as? Load.Ready)?.value?.size
-                Text(
-                    listOfNotNull(module.manifest.sourceName, count?.takeIf { !show.isMovie }?.let { pluralStringResource(R.plurals.detail_episodes, it, it) }).joinToString("  ·  "),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-                )
+                FactsLine(null, listOfNotNull(module.manifest.sourceName, count?.takeIf { !show.isMovie }?.let { pluralStringResource(R.plurals.detail_episodes, it, it) }), show.image)
                 seasonChips()
-                DownloadChip(downloading) { downloading = it }
-                OtherModule(show, moduleId, open)
+                // The words line up with the rest, not their buttons' edges.
+                Column(Modifier.offset(x = (-16).dp), Arrangement.spacedBy(4.dp)) {
+                    DownloadChip(downloading) { downloading = it }
+                    OtherModule(show, moduleId, open)
+                }
             }
             Box(Modifier.weight(1f)) { body() }
         }
@@ -422,7 +433,8 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
 /** What its page showed before, else its poster. */
 private fun ShowInfo.artwork(): Spot {
     val banner = anilistId?.let { Core.known<AnimeArtwork>("art:$it")?.background ?: Core.known<Media>("detail:$it")?.bannerImage } ?: titleId?.let { Core.known<Title>("title:$it")?.background }
-    return Spot(key(), title, picture = banner, poster = image)
+    val logo = anilistId?.let { Core.known<AnimeArtwork>("art:$it")?.logo } ?: titleId?.let { Core.known<Title>("title:$it")?.logo }
+    return Spot(key(), title, picture = banner, poster = image, logo = logo)
 }
 
 /** The same show elsewhere, for when a module doesn't have it or doesn't play. */
@@ -431,6 +443,9 @@ private fun OtherModule(show: ShowInfo, moduleId: String, open: (Screen) -> Unit
     if (show.anilistId == null && show.titleId == null) return
     FilterChip(false, { open(Screen.Watch(show, moduleId)) }, { Text(stringResource(R.string.title_other_module)) }, Modifier)
 }
+
+/** Above a row of episodes with pictures. */
+private val rowGap = 28.dp
 
 /** An episode with its picture and story, as on the iPad. Only the picture lights up, so the words stay readable. */
 @Composable
@@ -441,9 +456,11 @@ private fun EpisodeCard(
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(160), label = "episode")
-    Column(Modifier.padding(bottom = 10.dp)) {
+    Column {
         Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(source, null, onClick = click).scale(scale).clip(tileShape).then(if (focused) Modifier.border(3.dp, Color.White, tileShape) else Modifier)) {
-            Cover(info?.image ?: stand, null, Modifier.fillMaxSize().alpha(if (watched) 0.45f else 1f))
+            // An episode still to come may have the address of a picture that isn't there yet.
+            var gone by remember(info) { mutableStateOf(false) }
+            Cover(info?.image?.takeIf { !gone } ?: stand, null, Modifier.fillMaxSize().alpha(if (watched) 0.45f else 1f)) { gone = true }
             Row(Modifier.align(Alignment.TopEnd).padding(10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                 mark()
                 if (watched) Icon(Icons.Filled.Check, stringResource(R.string.episodes_watched), Modifier.size(20.dp), Color.White)
@@ -451,9 +468,9 @@ private fun EpisodeCard(
             if (busy) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), Color.White, strokeWidth = 3.dp) }
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
         }
-        Text(name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
         if (title != null) Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        info?.overview?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        info?.overview?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
 }
 

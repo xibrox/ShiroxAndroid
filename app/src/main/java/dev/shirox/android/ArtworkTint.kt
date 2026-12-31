@@ -1,5 +1,7 @@
 package dev.shirox.android
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -74,14 +76,18 @@ data class ArtworkTint(val accent: Color, val ink: Color) {
     }
 }
 
+/** [poster] in a few pixels, for its colours. */
+suspend fun small(context: Context, poster: String?): Bitmap? =
+    if (poster.isNullOrEmpty()) null else context.imageLoader.execute(ImageRequest.Builder(context).data(poster).size(64, 96).allowHardware(false).memoryCacheKey("$poster#tint").build()).image?.toBitmap()
+
 /** The colours of [poster], white and black until they are known. */
+// Lint misses the assignment below.
+@SuppressLint("ProduceStateDoesNotAssignValue")
 @Composable
 fun artworkTint(poster: String?): ArtworkTint {
     val context = LocalContext.current
     val tint by produceState(ArtworkTint.Neutral, poster) {
-        if (poster.isNullOrEmpty()) return@produceState
-        val small = ImageRequest.Builder(context).data(poster).size(64, 96).allowHardware(false).memoryCacheKey("$poster#tint").build()
-        context.imageLoader.execute(small).image?.let { value = ArtworkTint.of(it.toBitmap()) }
+        value = small(context, poster)?.let(ArtworkTint::of) ?: ArtworkTint.Neutral
     }
     return tint
 }

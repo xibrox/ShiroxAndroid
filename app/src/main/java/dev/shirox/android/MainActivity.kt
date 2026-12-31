@@ -327,7 +327,7 @@ fun ShiroxApp(goOn: String? = null, went: () -> Unit = {}) {
                 if (tv && entry.isTab) {
                     SideMenu(
                         tabs(tv = true).map { tab -> MenuItem(stringResource(tab.label), tab.icon(), tab.screen == entry.screen, tab == Tab.DOWNLOADS && Downloads.busy()) { choose(tab) } },
-                        last, home = { choose(Tab.HOME) }.takeIf { entry.screen != Screen.Home },
+                        last, rows = entry.screen == Screen.Home || entry.screen is Screen.Titles, home = { choose(Tab.HOME) }.takeIf { entry.screen != Screen.Home },
                     )
                 }
                 if (!tv) {

@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.shirox.core.TitleKind
+import dev.shirox.core.titlesHome
 import dev.shirox.core.titlesSearch
 import kotlinx.coroutines.delay
 
@@ -46,8 +47,12 @@ fun SearchScreen(open: (Screen) -> Unit) {
     val tv = isTv()
     LaunchedEffect(Unit) { if (!tv && kind == Kind.ANIME && text.isEmpty()) field.requestFocus() }
 
+    // The first poster of what is shown, whose colours a TV puts behind it all.
+    var ground by rememberSaveable { mutableStateOf<String?>(null) }
+    if (tv) Ground(ground)
     Column(Modifier.systemBarsPadding()) {
-        TopBar(stringResource(R.string.search_title), back = false)
+        // The menu next to it says where this is.
+        if (tv) Spacer(Modifier.height(36.dp)) else TopBar(stringResource(R.string.search_title), back = false)
         Row(Modifier.horizontalScroll(rememberScrollState()).edges(), Arrangement.spacedBy(8.dp)) {
             for (each in Kind.entries) if (each != Kind.LIVE || live) FilterChip(each == kind, { kind = each }, { Text(stringResource(each.label)) }, Modifier)
         }
@@ -65,21 +70,44 @@ fun SearchScreen(open: (Screen) -> Unit) {
         }
         SearchField(text, { text = it }, if (titles == null) R.string.search_placeholder else R.string.search_placeholder_titles, Modifier.focusRequester(field)) { query = text.trim() }
         when {
-            // A TV has pages for them.
-            query.isEmpty() -> if (titles != null && !tv) TitlesList(titles, open)
+            // What people watch now, until something is asked for.
+            query.isEmpty() -> if (tv) {
+                if (titles == null) {
+                    val home by load("home", keepTrying = true) { Core.anilist.homeFeed() }
+                    Results(home.map { (it.trending + it.popular).distinctBy { m -> m.id } }, query, { ground = it.firstOrNull()?.coverLarge }) { media ->
+                        itemsIndexed(media, key = { _, m -> m.id }) { _, m -> MediaCard(m, "search", open) }
+                    }
+                } else {
+                    val rows by load("titles:$titles", keepTrying = true) { titlesHome(titles) }
+                    Results(rows.map { it.flatMap { row -> row.titles.take(12) }.distinctBy { t -> t.id } }, query, { ground = it.firstOrNull()?.poster }) { found ->
+                        itemsIndexed(found, key = { _, t -> t.id }) { _, t -> TitleCard(t, "search", open) }
+                    }
+                }
+            } else if (titles != null) TitlesList(titles, open)
             titles == null -> {
                 val results by load("search:$query") { Core.anilist.search(query) }
-                Results(results, query) { media -> itemsIndexed(media, key = { _, m -> m.id }) { i, m -> MediaCard(m, "search", open, Modifier.appear(i)) } }
+                Results(results, query, { ground = it.firstOrNull()?.coverLarge }) { media ->
+                    itemsIndexed(media, key = { _, m -> m.id }) { i, m -> MediaCard(m, "search", open, Modifier.appear(i)) }
+                }
             }
             else -> {
                 val results by load("search:$titles:$query") { titlesSearch(titles, query) }
-                Results(results, query) { found -> itemsIndexed(found, key = { _, t -> t.id }) { i, t -> TitleCard(t, "search", open, Modifier.appear(i)) } }
+                Results(results, query, { ground = it.firstOrNull()?.poster }) { found ->
+                    itemsIndexed(found, key = { _, t -> t.id }) { i, t -> TitleCard(t, "search", open, Modifier.appear(i)) }
+                }
             }
         }
     }
 }
 
+private fun <A, B> Load<A>.map(change: (A) -> B): Load<B> = when (this) {
+    Load.Loading -> Load.Loading
+    is Load.Failed -> this
+    is Load.Ready -> Load.Ready(change(value))
+}
+
 @Composable
-private fun <T> Results(results: Load<List<T>>, query: String, cards: androidx.compose.foundation.lazy.grid.LazyGridScope.(List<T>) -> Unit) = LoadView(results, { PosterBones() }) { found ->
-    if (found.isEmpty()) EmptyView(Icons.Filled.Search, stringResource(R.string.search_no_results, query)) else PosterGrid { cards(found) }
+private fun <T> Results(results: Load<List<T>>, query: String, found: (List<T>) -> Unit, cards: androidx.compose.foundation.lazy.grid.LazyGridScope.(List<T>) -> Unit) = LoadView(results, { PosterBones() }) { all ->
+    LaunchedEffect(all) { found(all) }
+    if (all.isEmpty()) EmptyView(Icons.Filled.Search, stringResource(R.string.search_no_results, query)) else PosterGrid { cards(all) }
 }

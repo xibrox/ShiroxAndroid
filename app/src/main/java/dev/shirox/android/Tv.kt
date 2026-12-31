@@ -1,13 +1,17 @@
 package dev.shirox.android
 
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -27,16 +31,19 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,12 +54,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -62,6 +73,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -98,10 +110,11 @@ object Still : BringIntoViewSpec {
 
 /**
  * The artwork behind a TV screen, all of it, darker where words and rows are. Without a wide picture the
- * poster stands on the right, melting into the black. It changes only once the next one is there.
+ * poster stands on the right, melting into the [ground]. It changes only once the next one is there.
  */
 @Composable
-fun Backdrop(spot: Spot?, dim: Float = 1f) {
+fun Backdrop(spot: Spot?, dim: Float = 1f, ground: Color = Color.Black) {
+    val base by animateColorAsState(ground, tween(500), label = "ground")
     val context = LocalContext.current
     val wide = spot?.picture != null
     val wanted = (spot?.picture ?: spot?.poster)?.let { it to wide }
@@ -114,39 +127,59 @@ fun Backdrop(spot: Spot?, dim: Float = 1f) {
         ready = wanted
     }
     val strength by animateFloatAsState(dim, tween(400), label = "dim")
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(base)) {
         Crossfade(ready, Modifier.fillMaxSize().graphicsLayer { alpha = strength }, tween(500), label = "backdrop") { shown ->
             if (shown == null) return@Crossfade
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.align(Alignment.TopEnd).then(if (shown.second) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.7f).height(380.dp))) {
                     AsyncImage(remember(shown) { picture(shown) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    if (!shown.second) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, 0.55f to Color.Transparent)).background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black)))
+                    if (!shown.second) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to base, 0.55f to base.copy(alpha = 0f))).background(Brush.verticalGradient(0.4f to base.copy(alpha = 0f), 1f to base)))
                 }
             }
         }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.85f), 0.35f to Color.Black.copy(alpha = 0.5f), 0.75f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.3f to Color.Transparent, 0.95f to Color.Black)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to base.copy(alpha = 0.85f), 0.35f to base.copy(alpha = 0.5f), 0.75f to base.copy(alpha = 0f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.3f to Color.Transparent)).background(Brush.verticalGradient(0.3f to base.copy(alpha = 0f), 0.95f to base)))
     }
 }
+
+/** A blur of a poster, behind a page of many. */
+// Lint misses the assignment below.
+@SuppressLint("ProduceStateDoesNotAssignValue")
+@Composable
+fun Ground(poster: String?) {
+    val context = LocalContext.current
+    val blur by produceState<ImageBitmap?>(null, poster) {
+        // Android before 12 has no blur: down to a few pixels and up again looks the same.
+        value = small(context, poster)?.let { Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(it, 6, 9, true), 48, 72, true).asImageBitmap() }
+    }
+    Crossfade(blur, Modifier.fillMaxSize(), tween(500), label = "ground") {
+        if (it != null) Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = ColorFilter.tint(Color.Black.copy(alpha = 0.68f), BlendMode.SrcAtop))
+    }
+}
+
+/** What a [Tile] lies on until the remote comes to it. */
+val LocalTile = compositionLocalOf { Color.White.copy(alpha = 0.09f) }
 
 /** Something to choose or read, sliding in from the right over what it belongs to. */
 @Composable
 fun SidePanel(title: String, dismiss: () -> Unit, content: @Composable () -> Unit) {
+    val tv = isTv()
     Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val away = remember { Animatable(1f) }
         LaunchedEffect(Unit) { away.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { dismiss() } }) {
             Column(
-                Modifier.align(Alignment.CenterEnd).widthIn(max = 380.dp).fillMaxWidth(0.8f).fillMaxHeight()
-                    .graphicsLayer { translationX = away.value * size.width }
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                Modifier.align(Alignment.CenterEnd).padding(if (tv) 16.dp else 0.dp).widthIn(max = 400.dp).fillMaxWidth(0.8f).fillMaxHeight()
+                    .graphicsLayer { translationX = away.value * (size.width + 16.dp.toPx()) }
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, if (tv) RoundedCornerShape(28.dp) else RectangleShape)
                     // Touches between the choices don't close it.
                     .pointerInput(Unit) { detectTapGestures { } }
-                    .systemBarsPadding().padding(horizontal = 24.dp, vertical = 28.dp),
+                    .systemBarsPadding().padding(horizontal = if (tv) 16.dp else 24.dp, vertical = if (tv) 24.dp else 28.dp),
                 Arrangement.spacedBy(16.dp),
             ) {
-                Text(title, style = MaterialTheme.typography.titleLarge)
-                content()
+                Text(title, Modifier.padding(horizontal = if (tv) 16.dp else 0.dp), style = MaterialTheme.typography.titleLarge)
+                // One surface with plain lines on it.
+                CompositionLocalProvider(LocalTile provides if (tv) Color.Transparent else LocalTile.current, content = content)
             }
         }
     }
@@ -205,11 +238,11 @@ class MenuItem(val label: String, val icon: Painter, val chosen: Boolean, val bu
 
 /**
  * The TV's menu: icons on the left, and their names once the remote goes there. Back leads to it, and
- * from it to Home, then out.
+ * from it to Home, then out. Rows going sideways fade out before they reach it.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun SideMenu(items: List<MenuItem>, last: MutableState<FocusRequester?>, home: (() -> Unit)?) {
+fun SideMenu(items: List<MenuItem>, last: MutableState<FocusRequester?>, rows: Boolean, home: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
     val current = remember { FocusRequester() }
     val shown by animateFloatAsState(if (open) 1f else 0f, tween(220), label = "menu")
@@ -219,8 +252,7 @@ fun SideMenu(items: List<MenuItem>, last: MutableState<FocusRequester?>, home: (
     fun close(): Boolean = last.value?.let { runCatching { it.requestFocus() }.isSuccess } == true
 
     Box(Modifier.fillMaxHeight()) {
-        // Posters scrolled past the start fade out before they reach the icons.
-        Box(Modifier.fillMaxHeight().width(tvTabEdges.start - 8.dp).background(Brush.horizontalGradient(0.72f to Color.Black, 1f to Color.Transparent)))
+        if (rows) Box(Modifier.fillMaxHeight().width(tvTabEdges.start - 8.dp).background(Brush.horizontalGradient(0.72f to Color.Black, 1f to Color.Transparent)))
         Box(Modifier.fillMaxHeight().width(420.dp).graphicsLayer { alpha = shown }.background(Brush.horizontalGradient(0f to Color.Black, 0.5f to Color.Black.copy(alpha = 0.92f), 1f to Color.Transparent)))
         Column(
             Modifier.fillMaxHeight().padding(start = 20.dp)
