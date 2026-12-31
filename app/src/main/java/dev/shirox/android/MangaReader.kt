@@ -147,7 +147,7 @@ fun ReaderScreen(screen: Screen.Reader, next: (MangaChapter) -> Unit) {
     }
     LoadView(loaded) { (chapters, pages) ->
         val at = chapters.indexOfFirst { it.href == chapterHref }
-        Pages(moduleId, manga, chapterHref, chapters.getOrNull(at)?.name().orEmpty(), chapters.getOrNull(at)?.number, pages, chapters.getOrNull(at - 1), chapters.getOrNull(at + 1).takeIf { at >= 0 }, next)
+        Pages(moduleId, manga, chapterHref, chapters.getOrNull(at)?.name().orEmpty(), chapters.getOrNull(at)?.number, pages, chapters, chapters.getOrNull(at - 1), chapters.getOrNull(at + 1).takeIf { at >= 0 }, next)
     }
 }
 
@@ -202,7 +202,7 @@ class Zoom {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chapterName: String, number: Double?, pages: List<MangaPage>, previous: MangaChapter?, following: MangaChapter?, next: (MangaChapter) -> Unit) {
+private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chapterName: String, number: Double?, pages: List<MangaPage>, chapters: List<MangaChapter>, previous: MangaChapter?, following: MangaChapter?, next: (MangaChapter) -> Unit) {
     val context = LocalContext.current
     val place = remember {
         placeIn(moduleId, manga)?.takeIf { it.chapterHref == chapterHref && !it.done(Core.library.readChapters(moduleId, manga.href).toSet()) }
@@ -272,6 +272,26 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
     BackHandler(info) { info = false }
     LaunchedEffect(Unit) { snapshotFlow { current() to Settings.readingMode }.collect { if (paged()) zoom.reset() } }
 
+    // Scrolls by itself, until the end or another press on its button.
+    var rolling by remember { mutableStateOf(false) }
+    val density = LocalDensity.current.density
+    LaunchedEffect(rolling) {
+        if (!rolling) return@LaunchedEffect
+        pending = null
+        var last = withFrameNanos { it }
+        while (list.canScrollForward) {
+            val now = withFrameNanos { it }
+            list.dispatchRawDelta(Settings.autoScrollSpeed * density * (now - last) / 1_000_000_000f)
+            last = now
+        }
+        rolling = false
+        save()
+    }
+
+    fun jump(page: Int) {
+        pending = null
+        if (paged()) pager.requestScrollToPage(page) else list.requestScrollToItem(page)
+    }
     fun turn(by: Int) {
         scope.launch { pager.animateScrollToPage((pager.targetPage + by).coerceIn(0, pages.size)) }
     }
@@ -279,9 +299,9 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
         // On the same page as before.
         val page = current()
         zoom.reset()
-        pending = null
+        rolling = false
         Settings.readingMode = new
-        if (paged()) pager.requestScrollToPage(page) else list.requestScrollToItem(page)
+        jump(page)
     }
     // Where the last touch went down, and whether it moved: a drag over a zoomed page isn't a tap.
     var touched by remember { mutableStateOf<Offset?>(null) }
@@ -458,9 +478,31 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
                 }
             }
         }
-        AnimatedVisibility(info, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
+        fun widen(to: PageWidth) {
+            // What is being read stays at the top.
+            val grown = minOf(room, to.max) / shown
+            zoom.reset()
+            list.requestScrollToItem(list.firstVisibleItemIndex, (list.firstVisibleItemScrollOffset * grown).toInt())
+            Settings.pageWidth = to
+        }
+        AnimatedVisibility(info && tv, enter = fadeIn(), exit = fadeOut()) {
+            val page by remember { derivedStateOf { current().coerceAtMost(pages.lastIndex) } }
+            TvReaderBars(
+                TvReaderControls(
+                    manga.title, chapterName, manga.image, chapters, chapterHref, previous, following, pages, page, rolling, long, paged(), next, ::jump,
+                    {
+                        rolling = it
+                        // Out of the way of what is read.
+                        if (it) info = false
+                    },
+                    ::read, ::widen,
+                ),
+                mode,
+            )
+        }
+        AnimatedVisibility(info && !tv, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
             val page by remember { derivedStateOf { (current() + 1).coerceAtMost(pages.size) } }
-            Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.92f)).systemBarsPadding().padding(vertical = if (tv) 28.dp else 16.dp), Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.92f)).systemBarsPadding().padding(vertical = 16.dp), Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.edges(), Arrangement.spacedBy(16.dp)) {
                     Text("${manga.title} · $chapterName", Modifier.weight(1f), Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(stringResource(R.string.library_progress, page, pages.size), color = Color.White)
@@ -475,27 +517,13 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
                     if (long) Text(stringResource(R.string.reader_long), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)
                     else for (each in ReadingMode.entries) {
                         val chosen = Settings.readingMode == each
-                        FilterChip(
-                            chosen, { read(each) }, { Text(stringResource(each.label)) },
-                            (if (chosen) Modifier.focusRequester(mode) else Modifier),
-                        )
+                        FilterChip(chosen, { read(each) }, { Text(stringResource(each.label)) })
                     }
-                    if (!paged() && (tv || room > PageWidth.normal.max)) {
+                    if (!paged() && room > PageWidth.normal.max) {
                         Spacer(Modifier.width(16.dp))
                         for (each in PageWidth.entries) {
                             val chosen = Settings.pageWidth == each
-                            FilterChip(
-                                chosen,
-                                {
-                                    // What is being read stays at the top.
-                                    val grown = minOf(room, each.max) / shown
-                                    zoom.reset()
-                                    list.requestScrollToItem(list.firstVisibleItemIndex, (list.firstVisibleItemScrollOffset * grown).toInt())
-                                    Settings.pageWidth = each
-                                },
-                                { Text(stringResource(each.label)) },
-                                (if (chosen && long) Modifier.focusRequester(mode) else Modifier),
-                            )
+                            FilterChip(chosen, { widen(each) }, { Text(stringResource(each.label)) })
                         }
                     }
                 }
@@ -544,5 +572,5 @@ private fun PageImage(context: Context, page: MangaPage, i: Int, count: Int, siz
     }
 }
 
-private fun request(context: Context, page: MangaPage) = ImageRequest.Builder(context).data(page.url)
+internal fun request(context: Context, page: MangaPage) = ImageRequest.Builder(context).data(page.url)
     .httpHeaders(NetworkHeaders.Builder().apply { page.headers.forEach { (name, value) -> set(name, value) } }.build())

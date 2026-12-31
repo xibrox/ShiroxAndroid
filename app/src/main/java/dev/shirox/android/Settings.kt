@@ -96,6 +96,8 @@ object Settings {
     var readingMode by choice("mangaReadingMode", ReadingMode.vertical)
     /** How wide a scrolling chapter is on a screen with room to spare, chosen in the reader. */
     var pageWidth by choice("mangaPageWidth", PageWidth.normal)
+    /** In dp a second, for a chapter that scrolls by itself. */
+    var autoScrollSpeed by number("mangaAutoScrollSpeed", 120)
 
     var autoNextEpisode by flag("autoNextEpisode", true)
     /** Jumps over openings, recaps, credits and previews, each once an episode. */

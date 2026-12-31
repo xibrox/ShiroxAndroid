@@ -173,6 +173,10 @@
     <string name="home_continue_reading">Continue Reading</string>
     <string name="home_remove_from_reading">Remove %1$s from Continue Reading?</string>
     <string name="home_remove_from_reading_note">Chapters you read stay marked as read.</string>
+    <string name="reader_chapters">Chapters</string>
+    <string name="reader_settings">Reader Settings</string>
+    <string name="reader_auto_scroll">Scroll by Itself</string>
+    <string name="reader_stop_scrolling">Stop Scrolling</string>
     <string name="reader_long">This chapter is one long strip, so it always scrolls.</string>
     <string name="reader_width_normal">Normal Width</string>
     <string name="reader_width_wide">Wide</string>

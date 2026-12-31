@@ -40,7 +40,10 @@ import dev.shirox.core.LibraryException
 import dev.shirox.core.StreamResult
 import dev.shirox.core.WatchProgress
 import dev.shirox.core.skipSegments
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** What module sites expect to see, the same as the Rust core's module requests. */
 const val USER_AGENT =
@@ -150,6 +153,20 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
         val show = progress.anilistId?.takeIf { !progress.isExtra } ?: return@LaunchedEffect
         state.segments = Core.cached("skips:$show:${progress.episodeNumber}") { skipSegments(show, progress.episodeNumber) }
     }
+    val tv = isTv()
+    var name by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        if (!tv || progress.isMovie || progress.isExtra) return@LaunchedEffect
+        name = try {
+            withContext(Dispatchers.IO) { episodesOf(progress.titleId, progress.anilistId) }
+                .firstOrNull { it.season == (progress.season ?: 1) && it.number == progress.episodeNumber }?.name
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Shirox", "No name for the episode", e)
+            null
+        }
+    }
     // Read here, so the subtitles change with the settings while the panel is open.
     val look = listOf(Settings.subtitleSize, Settings.subtitleColor, Settings.subtitleBack, Settings.subtitlePlace)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -174,11 +191,17 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
                 it.resizeMode = if (state.fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 if (look.isNotEmpty()) it.subtitleView?.dress(it.height)
                 // Up out of the way of the controls.
-                it.subtitleView?.animate()?.translationY(if (state.covered) -it.resources.displayMetrics.density * 110 else 0f)?.setDuration(200)
+                val up = when {
+                    !state.covered -> 0f
+                    tv -> (state.reach - Settings.subtitlePlace.fraction * it.height).coerceAtLeast(0f)
+                    else -> it.resources.displayMetrics.density * 110
+                }
+                it.subtitleView?.animate()?.translationY(-up)?.setDuration(200)
             },
         )
         // At the last episode there is nothing to go on to.
         val more = progress.totalEpisodes?.let { progress.episodeNumber < it } != false
-        PlayerControls(state, progress.mediaTitle, progress.label().orEmpty(), finished.takeIf { more })
+        val episode = listOfNotNull(progress.label(), name).joinToString(" · ")
+        PlayerControls(state, progress.mediaTitle, episode, progress.imageUrl, finished.takeIf { more })
     }
 }

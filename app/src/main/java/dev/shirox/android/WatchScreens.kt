@@ -184,7 +184,8 @@ fun watchedEpisodes(list: List<EpisodeLink>, links: Set<String>, byNumber: (Int)
 @Composable
 fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: WatchProgress?, open: (Screen) -> Unit) {
     val title = show.title
-    val module = remember { Modules.list().firstOrNull { it.id == moduleId } } ?: return
+    // Its module was removed: the show is looked for in the others.
+    val module = remember { Modules.list().firstOrNull { it.id == moduleId } } ?: return WatchScreen(show, null, open)
     val showKey = remember { show.key(moduleId, href) }
     val episodes by load("episodes:$moduleId:$href") {
         // The grid tells episodes apart by href, and crashes on one listed twice.
@@ -310,11 +311,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     val tv = isTv()
     // Names and pictures, which modules rarely give.
     val infos by load("about:${showKey}") {
-        when {
-            show.titleId != null && !show.isMovie -> Core.cachedNow("title:${show.titleId}") { titleDetails(TitleKind.SHOW, show.titleId) }.episodes
-            show.anilistId != null -> artworkOf(show.anilistId)?.episodes.orEmpty()
-            else -> emptyList()
-        }
+        if (show.isMovie) emptyList() else episodesOf(show.titleId, show.anilistId)
     }
     val about = (infos as? Load.Ready)?.value.orEmpty()
     var chosenSeason by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -525,3 +522,10 @@ fun FailureDialog(error: Throwable, open: (Screen) -> Unit, dismiss: () -> Unit)
 
 /** The module found the episode but no stream for it. */
 class NoStreams : Exception()
+
+/** What is known about a show's episodes, blocking. */
+fun episodesOf(titleId: String?, anilistId: Long?): List<EpisodeInfo> = when {
+    titleId != null -> Core.cachedNow("title:$titleId") { titleDetails(TitleKind.SHOW, titleId) }.episodes
+    anilistId != null -> artworkOf(anilistId)?.episodes.orEmpty()
+    else -> emptyList()
+}
