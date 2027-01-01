@@ -80,8 +80,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
-/** How far a screen's content stays from its sides: a TV may cut off the edge, and its menu is on the left. */
-data class Edges(val start: Dp, val end: Dp)
+/** How far a screen's content stays from its sides: a TV may cut off the edge, and its menu is on the left; a phone's tabs float over the [bottom]. */
+data class Edges(val start: Dp, val end: Dp, val bottom: Dp = 0.dp)
 
 val phoneEdges = Edges(16.dp, 16.dp)
 val tvEdges = Edges(48.dp, 48.dp)
@@ -136,7 +136,7 @@ fun Backdrop(spot: Spot?, dim: Float = 1f, stage: Boolean = false) {
     Box(Modifier.fillMaxSize().drawBehind {
         val whole = IntSize(size.width.toInt(), size.height.toInt())
         val top = shown ?: return@drawBehind
-        if (strength.value < 1f) drawRect(top.ground)
+        if (strength.value < 1f) drawRect(top.tint.ink)
         under?.let { drawImage(it.picture, dstSize = whole, alpha = strength.value) }
         drawImage(top.picture, dstSize = whole, alpha = strength.value * fade.value)
     })

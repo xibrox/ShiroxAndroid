@@ -10,10 +10,12 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
 import android.util.LruCache
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntSize
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -21,29 +23,41 @@ import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** A whole screen of artwork with its shades, and the colour it ends in. */
-class Backing(val picture: ImageBitmap, val ground: Color)
+/** A whole screen of artwork with its shades, and its colours, in the dark one of which it ends. */
+class Backing(val picture: ImageBitmap, val tint: ArtworkTint)
 
 // Smaller than the screen, which doesn't show from a sofa and is half the work and memory.
 private const val WIDTH = 1280
 private const val HEIGHT = 720
+/** How wide it is for a phone; posters aren't any sharper. */
+private const val PHONE = 720
 
-/** A page, the one behind it and the next one featured. */
-private val kept = LruCache<String, Backing>(4)
+/** A page, the one behind it and the ones next to it. */
+private val kept = LruCache<String, Backing>(6)
 
-/** The one for [spot], made once; null when its pictures don't load. */
-suspend fun backing(context: Context, spot: Spot, stage: Boolean): Backing? {
-    val key = "${spot.picture}|${spot.poster}|$stage"
+/** What is there for [spot] on a phone's screen without waiting. */
+fun tallBacking(spot: Spot, screen: IntSize): Backing? = kept[key(spot, false, screen)]
+
+private fun key(spot: Spot, stage: Boolean, tall: IntSize?) = "${spot.tall}|${spot.picture}|${spot.poster}|$stage|$tall"
+
+/** The one for [spot], made once; null when its pictures don't load. For a phone it's as [tall] as the screen. */
+suspend fun backing(context: Context, spot: Spot, stage: Boolean, tall: IntSize? = null): Backing? {
+    val key = key(spot, stage, tall)
+    val upright = tall != null && tall.height > tall.width
+    val (w, h) = if (tall == null) WIDTH to HEIGHT else if (upright) PHONE to PHONE * tall.height / tall.width else WIDTH to WIDTH * tall.height / tall.width
     kept[key]?.let { return it }
     val poster = small(context, spot.poster)
-    val art = spot.picture?.let { context.imageLoader.execute(ImageRequest.Builder(context).data(it).size(WIDTH, HEIGHT).allowHardware(false).memoryCacheKey("$it#backdrop").build()).image?.toBitmap() }
+    // Held upright a poster fills the screen better.
+    val art = (if (upright) listOf(spot.tall, spot.poster, spot.picture) else listOf(spot.picture, spot.tall.takeIf { tall != null })).filterNotNull().firstNotNullOfOrNull {
+        context.imageLoader.execute(ImageRequest.Builder(context).data(it).size(w, h).allowHardware(false).memoryCacheKey("$it#backdrop$w").build()).image?.toBitmap()
+    }
     if (art == null && poster == null) return null
     return withContext(Dispatchers.Default) {
-        val ground = poster?.let { ArtworkTint.of(it).ink } ?: Color.Black
-        val made = paint(art, poster, ground, stage)
+        val tint = poster?.let(ArtworkTint::of) ?: ArtworkTint(Color.White, Color.Black)
+        val made = if (tall != null && art != null) paintTall(art, tint.ink, w, h) else paint(art, poster, tint.ink, stage)
         // Handed to the graphics chip here, not in the middle of an animation.
         val ready = if (Build.VERSION.SDK_INT >= 26) made.copy(Bitmap.Config.HARDWARE, false) ?: made else made
-        Backing(ready.asImageBitmap(), ground).also { kept.put(key, it) }
+        Backing(ready.asImageBitmap(), tint).also { kept.put(key, it) }
     }
 }
 
@@ -73,6 +87,24 @@ private fun paint(art: Bitmap?, poster: Bitmap?, ground: Color, staged: Boolean)
         shade(0f, h * 0.3f, 0f, h * 0.95f, ground, 0f to 0f, 1f to 1f)
     }
     shade(0f, 0f, 0f, h * 0.2f, Color.Black, 0f to 0.35f, 1f to 0f)
+    return out
+}
+
+/** The picture from edge to edge at the top, melting into the dark colour where the words are. */
+private fun paintTall(art: Bitmap, ground: Color, width: Int, height: Int): Bitmap {
+    val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    canvas.drawColor(ground.toArgb())
+    val (w, h) = width.toFloat() to height.toFloat()
+    val place = RectF(0f, 0f, w, h * 0.8f)
+    canvas.drawBitmap(art, middle(art, place.width() / place.height()), place, paint)
+    fun shade(from: Float, to: Float, color: Color, vararg stops: Pair<Float, Float>) {
+        paint.shader = LinearGradient(0f, from, 0f, to, stops.map { color.copy(alpha = it.second).toArgb() }.toIntArray(), stops.map { it.first }.toFloatArray(), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, from, w, to, paint)
+    }
+    shade(h * 0.36f, place.bottom + 1, ground, 0f to 0f, 0.25f to 0.42f, 0.42f to 0.82f, 0.6f to 0.96f, 1f to 1f)
+    shade(0f, h * 0.18f, Color.Black, 0f to 0.6f, 0.5f to 0.35f, 1f to 0f)
     return out
 }
 

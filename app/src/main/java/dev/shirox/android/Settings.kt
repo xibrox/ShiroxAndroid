@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -157,7 +157,7 @@ object Settings {
 @Composable
 fun SettingsScreen(open: (Screen) -> Unit) {
     if (isTv()) return TvSettings(open)
-    Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    Column(Modifier.statusBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = LocalEdges.current.bottom + 24.dp)) {
         TopBar(stringResource(R.string.settings_title), back = false)
         Column(Modifier.widthIn(max = 800.dp).edges(), Arrangement.spacedBy(12.dp)) {
             Tile(

@@ -5,9 +5,7 @@ package dev.shirox.android
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -23,6 +21,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
@@ -45,29 +45,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 // Every animation goes through Compose's clock, so Android's "Remove animations" setting turns them all off.
 
-/** What lets a poster fly from one screen to the next; null on TVs, whose chips are too slow for it. */
-val LocalShared = compositionLocalOf<SharedTransitionScope?> { null }
-val LocalScreenVisibility = compositionLocalOf<AnimatedVisibilityScope?> { null }
-
 /** The last thing a remote was on in this screen, kept while others are on top of it. */
 val LocalFocusMemory = compositionLocalOf<MutableState<String?>?> { null }
-
-/** The same picture under the same [key] on two screens moves from one to the other. */
-fun Modifier.shared(key: String?, shape: Shape): Modifier = composed {
-    val scope = LocalShared.current
-    val visibility = LocalScreenVisibility.current
-    if (key == null || scope == null || visibility == null) return@composed this
-    with(scope) {
-        this@composed.sharedElement(rememberSharedContentState(key), visibility, clipInOverlayDuringTransition = OverlayClip(shape))
-    }
-}
 
 /** Gives under a finger. It only watches the touch, so it works on anything that is clickable itself. */
 fun Modifier.press(): Modifier = composed {

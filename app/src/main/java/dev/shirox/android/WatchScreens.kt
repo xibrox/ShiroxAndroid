@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,6 +70,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.shirox.core.AnimeArtwork
 import dev.shirox.core.EpisodeInfo
@@ -89,8 +92,8 @@ import kotlinx.coroutines.withContext
 /** Picks a module and finds the show on it, starting from the AniList title. */
 @Composable
 fun WatchScreen(show: ShowInfo, tried: String?, open: (Screen) -> Unit) {
-    if (isTv()) Ground(show.image)
-    Column(Modifier.systemBarsPadding()) {
+    Ground(show.image)
+    Column(Modifier.statusBarsPadding()) {
         TopBar(show.title)
         // Once: coming back means it wasn't the right one, or not on the right module.
         var gone by rememberSaveable { mutableStateOf(listOfNotNull(tried)) }
@@ -326,16 +329,16 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
         val edges = LocalEdges.current
         // Each season's episodes, by number.
         val known = remember(about, season) { about.filter { it.season == season + 1 }.associateBy { it.number.toDouble() } }
-        val pictures = tv && list.any { known[it.number]?.image != null }
+        val pictures = list.any { known[it.number]?.image != null }
         // The row the remote is on comes to the top, with nothing cut off above it.
         val pinned = with(LocalDensity.current) { Pinned(rowGap.toPx()) }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides if (pictures) pinned else LocalBringIntoViewSpec.current) { key(season) { LazyVerticalGrid(
+        CompositionLocalProvider(LocalBringIntoViewSpec provides if (tv && pictures) pinned else LocalBringIntoViewSpec.current) { key(season) { LazyVerticalGrid(
             // Names need more room than numbers.
-            columns = GridCells.Adaptive(if (pictures) 230.dp else if (tv && list.any { it.name() != null || known[it.number]?.name != null }) 260.dp else 150.dp),
+            columns = GridCells.Adaptive(if (pictures) if (tv) 230.dp else 320.dp else if (tv && list.any { it.name() != null || known[it.number]?.name != null }) 260.dp else 150.dp),
             state = rememberLazyGridState(at),
-            contentPadding = if (tv) PaddingValues(start = 12.dp, end = edges.end, top = if (pictures) rowGap else 40.dp, bottom = 40.dp) else PaddingValues(16.dp),
+            contentPadding = if (tv) PaddingValues(start = 12.dp, end = edges.end, top = if (pictures) rowGap else 40.dp, bottom = 40.dp) else PaddingValues(edges.start, 12.dp, edges.end, edges.bottom + 24.dp),
             horizontalArrangement = Arrangement.spacedBy(if (pictures) 20.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (pictures) rowGap else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (!pictures) 10.dp else if (tv) rowGap else 16.dp),
         ) {
             itemsIndexed(list, key = { _, episode -> episode.href }) { i, episode ->
                 val number = episode.number.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
@@ -400,7 +403,8 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
             Box(Modifier.weight(1f)) { body() }
         }
     } else {
-        Column(Modifier.systemBarsPadding()) {
+        BoxWithConstraints { Artwork(show.artwork(), IntSize(constraints.maxWidth, constraints.maxHeight)) { 0.35f } }
+        Column(Modifier.statusBarsPadding()) {
             TopBar(title) { DownloadChip(downloading) { downloading = it } }
             Box(Modifier.edges()) { seasonChips() }
             body()
@@ -420,7 +424,8 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
 private fun ShowInfo.artwork(): Spot {
     val banner = anilistId?.let { Core.known<AnimeArtwork>("art:$it")?.background ?: Core.known<Media>("detail:$it")?.bannerImage } ?: titleId?.let { Core.known<Title>("title:$it")?.background }
     val logo = anilistId?.let { Core.known<AnimeArtwork>("art:$it")?.logo } ?: titleId?.let { Core.known<Title>("title:$it")?.logo }
-    return Spot(key(), title, picture = banner, poster = image, logo = logo)
+    val tall = anilistId?.let { Core.known<AnimeArtwork>("art:$it")?.poster } ?: titleId?.let { Core.known<Title>("title:$it")?.spot()?.tall }
+    return Spot(key(), title, picture = banner, poster = image, logo = logo, tall = tall)
 }
 
 /** The same show elsewhere, for when a module doesn't have it or doesn't play. */
@@ -439,6 +444,20 @@ private fun EpisodeCard(
     name: String, title: String?, info: EpisodeInfo?, stand: String?, watched: Boolean, progress: Float?, busy: Boolean,
     mark: @Composable () -> Unit, modifier: Modifier, click: () -> Unit,
 ) {
+    // An episode still to come may have the address of a picture that isn't there yet.
+    var gone by remember(info) { mutableStateOf(false) }
+    val picture = info?.image?.takeIf { !gone } ?: stand
+    val marks = @Composable {
+        Row(Modifier.fillMaxSize().padding(10.dp), Arrangement.spacedBy(6.dp, Alignment.End)) {
+            mark()
+            if (watched) Icon(Icons.Filled.Check, stringResource(R.string.episodes_watched), Modifier.size(20.dp), Color.White)
+        }
+        if (busy) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), Color.White, strokeWidth = 3.dp) }
+    }
+    if (!isTv()) {
+        StillRow(picture, title ?: name, modifier.press().clip(posterShape).clickable(onClick = click), name.takeIf { title != null }, info?.overview, progress, watched, { gone = true }) { marks() }
+        return
+    }
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val scale = animateFloatAsState(if (focused) 1.05f else 1f, tween(160), label = "episode")
@@ -447,14 +466,8 @@ private fun EpisodeCard(
             scaleX = scale.value
             scaleY = scale.value
         }.clip(tileShape).then(if (focused) Modifier.border(3.dp, Color.White, tileShape) else Modifier)) {
-            // An episode still to come may have the address of a picture that isn't there yet.
-            var gone by remember(info) { mutableStateOf(false) }
-            Cover(info?.image?.takeIf { !gone } ?: stand, null, Modifier.fillMaxSize().alpha(if (watched) 0.45f else 1f)) { gone = true }
-            Row(Modifier.align(Alignment.TopEnd).padding(10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                mark()
-                if (watched) Icon(Icons.Filled.Check, stringResource(R.string.episodes_watched), Modifier.size(20.dp), Color.White)
-            }
-            if (busy) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), Color.White, strokeWidth = 3.dp) }
+            Cover(picture, null, Modifier.fillMaxSize().alpha(if (watched) 0.45f else 1f)) { gone = true }
+            marks()
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
         }
         Text(name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
@@ -469,9 +482,10 @@ private fun EpisodeLink.name() = title?.takeIf { !it.trim().matches(Regex("(?i)(
 /** An episode or a movie on its way, until the player takes over. */
 @Composable
 private fun Starting(show: ShowInfo, label: String?) = Box(Modifier.fillMaxSize(), Alignment.Center) {
-    if (isTv()) Backdrop(show.artwork(), 0.35f)
+    if (isTv()) Backdrop(show.artwork(), 0.35f) else BoxWithConstraints { Artwork(show.artwork(), IntSize(constraints.maxWidth, constraints.maxHeight)) { 0.35f } }
     Column(Modifier.padding(32.dp), Arrangement.spacedBy(18.dp), Alignment.CenterHorizontally) {
-        Cover(show.image, null, Modifier.width(150.dp).aspectRatio(2f / 3f).clip(posterShape))
+        // A phone has it behind this already.
+        if (isTv()) Cover(show.image, null, Modifier.width(150.dp).aspectRatio(2f / 3f).clip(posterShape))
         Text(show.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)

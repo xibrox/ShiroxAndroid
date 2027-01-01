@@ -3,9 +3,10 @@ package dev.shirox.android
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,8 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.shirox.core.TitleKind
@@ -35,17 +34,13 @@ fun SearchScreen(open: (Screen) -> Unit) {
         delay(450)
         query = text.trim()
     }
-    val field = remember { FocusRequester() }
     var kind by rememberSaveable { mutableStateOf(Kind.ANIME) }
     val live = remember { Modules.list(ModuleKind.LIVE).isNotEmpty() }
-    // Coming back to results, the keyboard would cover them.
-    val tv = isTv()
-    LaunchedEffect(Unit) { if (!tv && kind == Kind.ANIME && text.isEmpty()) field.requestFocus() }
 
-    // The first poster of what is shown, whose colours a TV puts behind it all.
+    // The first poster of what is shown, whose colours are behind it all.
     var ground by rememberSaveable { mutableStateOf<String?>(null) }
-    if (tv) Ground(ground)
-    Column(Modifier.systemBarsPadding()) {
+    Ground(ground)
+    Column(Modifier.statusBarsPadding()) {
         TopBar(stringResource(R.string.search_title), back = false)
         ChipRow(Kind.entries.filter { it != Kind.LIVE || live }, kind, { stringResource(it.label) }, Modifier.edges()) { kind = it }
         // Those have a catalogue; manga and channels are searched on the modules they come from.
@@ -60,10 +55,10 @@ fun SearchScreen(open: (Screen) -> Unit) {
             Kind.SHOWS -> TitleKind.SHOW
             else -> null
         }
-        SearchField(text, { text = it }, if (titles == null) R.string.search_placeholder else R.string.search_placeholder_titles, Modifier.focusRequester(field)) { query = text.trim() }
+        SearchField(text, { text = it }, if (titles == null) R.string.search_placeholder else R.string.search_placeholder_titles) { query = text.trim() }
         when {
             // What people watch now, until something is asked for.
-            query.isEmpty() -> if (tv) {
+            query.isEmpty() ->
                 if (titles == null) {
                     val home by load("home", keepTrying = true) { Core.anilist.homeFeed() }
                     Results(home.map { (it.trending + it.popular).distinctBy { m -> m.id } }, query, { ground = it.firstOrNull()?.coverLarge }) { media ->
@@ -75,7 +70,6 @@ fun SearchScreen(open: (Screen) -> Unit) {
                         itemsIndexed(found, key = { _, t -> t.id }) { _, t -> TitleCard(t, "search", open) }
                     }
                 }
-            } else if (titles != null) TitlesList(titles, open)
             titles == null -> {
                 val results by load("search:$query") { Core.anilist.search(query) }
                 Results(results, query, { ground = it.firstOrNull()?.coverLarge }) { media ->

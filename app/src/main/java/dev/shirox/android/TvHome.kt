@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -83,15 +84,15 @@ fun TvHome(open: (Screen) -> Unit) {
     val state by load("home", keepTrying = true) { Core.anilist.homeFeed() }
     val home = (state as? Load.Ready)?.value
     // Read again each time Home comes back, so the first row is known before anything is drawn.
-    val watching = remember { Core.library.continueWatching().any { it.moduleId != null && it.detailHref != null } }
-    val reading = remember { Core.library.continueReading().isNotEmpty() }
+    val watching = watchingNow(open)
+    val reading = readingNow(open)
     val featured = home?.trending?.take(8).orEmpty().map { it.spot(it.title.display()) }
     if (state is Load.Loading) return TvBones()
     TvShelves(featured, open) {
         // Without AniList what was started is still there to go on with.
         val alone = home == null
-        if (watching) item(key = "watching") { ContinueRow(open, first = alone) }
-        if (reading) item(key = "reading") { ReadingRow(open, first = alone && !watching) }
+        if (watching.isNotEmpty()) item(key = "watching") { StartedRow(R.string.home_continue_watching, watching, first = alone) }
+        if (reading.isNotEmpty()) item(key = "reading") { StartedRow(R.string.home_continue_reading, reading, first = alone && watching.isEmpty()) }
         if (home != null) {
             item(key = "trending") { MediaRow("trending", stringResource(R.string.home_trending), home.trending, open) }
             item(key = "season") { MediaRow("season", stringResource(R.string.home_this_season), home.seasonal, open) }
@@ -267,14 +268,7 @@ fun TvPage(spot: Spot, body: @Composable ColumnScope.() -> Unit, below: (@Compos
 @Composable
 fun TvDetail(screen: Screen.Detail, state: Load<Media>, open: (Screen) -> Unit) {
     val media = (state as? Load.Ready)?.value
-    // Known already when it comes from Home, so the logo is there from the first frame.
-    val bare = media?.spot(screen.title) ?: Spot("anilist:${screen.id}", screen.title)
-    val art by load("art:${screen.id}") { artworkOf(screen.id) ?: throw NoArtwork() }
-    val spot = when (val it = art) {
-        Load.Loading -> bare.copy(poster = null)
-        is Load.Failed -> bare.copy(picture = media?.bannerImage)
-        is Load.Ready -> bare.copy(picture = it.value.background ?: media?.bannerImage, logo = it.value.logo)
-    }
+    val spot = detailSpot(screen, media)
     val related = media?.relations.orEmpty().filter { it.mediaType == "ANIME" }
     TvPage(spot, {
         when (state) {
@@ -287,6 +281,19 @@ fun TvDetail(screen: Screen.Detail, state: Load<Media>, open: (Screen) -> Unit) 
             }
         }
     }, if (related.isEmpty()) null else { { RelatedRow(screen.id, related, open) } })
+}
+
+/** What a show's page is about, its artwork once that is known. */
+@Composable
+fun detailSpot(screen: Screen.Detail, media: Media?): Spot {
+    // Known already when it comes from Home, so the logo is there from the first frame.
+    val bare = media?.spot(screen.title) ?: Spot("anilist:${screen.id}", screen.title, poster = screen.cover)
+    val art by load("art:${screen.id}") { artworkOf(screen.id) ?: throw NoArtwork() }
+    return when (val it = art) {
+        Load.Loading -> bare.copy(poster = null)
+        is Load.Failed -> bare.copy(picture = media?.bannerImage)
+        is Load.Ready -> bare.copy(picture = it.value.background ?: media?.bannerImage, logo = it.value.logo, tall = it.value.poster)
+    }
 }
 
 /** Asked for again next time, instead of remembering that there was none. */

@@ -3,15 +3,18 @@ package dev.shirox.android
 import android.text.Html
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -21,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
@@ -30,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +43,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.shirox.core.ListStatus
 import dev.shirox.core.MangaChapter
@@ -106,7 +114,10 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
     }
 
     val tv = isTv()
-    val told = if (tv) load("mangaSpot:$moduleId${manga.href}") { mangaSpot(moduleId, manga) }.value else null
+    val told by load("mangaSpot:$moduleId${manga.href}") { mangaSpot(moduleId, manga) }
+    val spot = (told as? Load.Ready)?.value ?: Spot(manga.href, manga.title, poster = manga.image.ifEmpty { null }).takeIf { told is Load.Failed }
+    val scroll = rememberLazyGridState()
+    val screen = LocalConfiguration.current.screenHeightDp.dp
     val body = @Composable {
         LoadView(chapters, { TileBones() }) { list ->
             if (list.isEmpty()) {
@@ -127,7 +138,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
             val next = nextToRead(list, place, read, tracked)
             val buttons = @Composable {
                 if (next != null) {
-                    Button({ read(next) }, Modifier.remembersFocus("read", first = true)) {
+                    Button({ read(next) }, (if (tv) Modifier else Modifier.fillMaxWidth()).remembersFocus("read", first = true)) {
                         Text(if (place == null && next == list.first()) stringResource(R.string.manga_read) else stringResource(R.string.manga_continue, next.name()), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -149,19 +160,17 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(if (tv) 180.dp else 240.dp),
                     modifier = modifier,
-                    state = rememberLazyGridState(if (tv) at else 0),
-                    contentPadding = if (tv) PaddingValues(12.dp, 40.dp, edges.end, 40.dp) else PaddingValues(edges.start, 16.dp, edges.end, 40.dp),
+                    state = if (tv) rememberLazyGridState(at) else scroll,
+                    contentPadding = if (tv) PaddingValues(12.dp, 40.dp, edges.end, 40.dp) else PaddingValues(edges.start, 0.dp, edges.end, edges.bottom + 40.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (!tv) item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(Modifier.appear(), Arrangement.spacedBy(12.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Cover(manga.image.ifEmpty { null }, null, Modifier.width(124.dp).aspectRatio(2f / 3f).clip(posterShape))
-                                Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) { buttons() }
-                            }
+                            ArtTitle(screen, manga.title, spot) { FactsLine(spot?.score, listOf(module.manifest.sourceName, pluralStringResource(R.plurals.manga_chapters, list.size, list.size)), manga.image) }
+                            Column { buttons() }
+                            if (text.isNotEmpty()) Synopsis(text, Modifier.offset(x = (-8).dp))
                             tags()
-                            if (text.isNotEmpty()) Synopsis(text)
                         }
                     }
                     itemsIndexed(list, key = { _, chapter -> chapter.href }) { i, chapter ->
@@ -189,7 +198,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
                     Arrangement.spacedBy(12.dp),
                 ) {
                     Cover(manga.image.ifEmpty { null }, null, Modifier.width(116.dp).aspectRatio(2f / 3f).clip(posterShape))
-                    TitleMark(manga.title, (told as? Load.Ready)?.value?.logo, MaterialTheme.typography.headlineMedium, height = 72.dp, width = 260.dp, lines = 3)
+                    TitleMark(manga.title, spot?.logo, MaterialTheme.typography.headlineMedium, height = 72.dp, width = 260.dp, lines = 3)
                     FactsLine(null, listOf(module.manifest.sourceName, pluralStringResource(R.plurals.manga_chapters, list.size, list.size)), manga.image)
                     buttons()
                     if (text.isNotEmpty()) TvSynopsis(manga.title, text)
@@ -202,14 +211,26 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
         }
     }
     if (tv) {
-        val spot = (told as? Load.Ready)?.value
-        if (told !is Load.Loading) Backdrop(spot ?: Spot(manga.href, manga.title, poster = manga.image.ifEmpty { null }), if (spot?.picture != null) 0.3f else 0.6f)
+        if (told !is Load.Loading) Backdrop(spot, if (spot?.picture != null) 0.3f else 0.6f)
         // Its own title comes with the chapters; until then the page still says what it is.
         if ((chapters as? Load.Ready)?.value.isNullOrEmpty()) Column { TopBar(manga.title); body() } else body()
-    } else {
-        Column(Modifier.systemBarsPadding()) {
-            TopBar(manga.title) { DownloadChip(downloading) { downloading = it } }
-            body()
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val height = constraints.maxHeight
+        fun gone() = if (scroll.firstVisibleItemIndex > 0) 1f else (scroll.firstVisibleItemScrollOffset / (height * 0.5f)).coerceIn(0f, 1f)
+        val back = Artwork(spot, IntSize(constraints.maxWidth, height)) { 1 - 0.8f * gone() }
+        Tinted(back?.tint) {
+            if ((chapters as? Load.Ready)?.value.isNullOrEmpty()) {
+                Column {
+                    Box(Modifier.edges()) { ArtTitle(screen, manga.title, spot) { FactsLine(spot?.score, listOf(module.manifest.sourceName), manga.image) } }
+                    body()
+                }
+            } else {
+                body()
+            }
+            val passed by remember { derivedStateOf { gone() == 1f } }
+            ArtBar(manga.title, passed, back?.tint?.ink ?: Color.Black) { DownloadChip(downloading) { downloading = it } }
         }
     }
 }
@@ -238,7 +259,7 @@ fun LinkMangaScreen(moduleId: String, manga: SearchItem, done: () -> Unit) {
         Account.linkManga(moduleId, manga, media)
         done()
     }
-    Column(Modifier.systemBarsPadding()) {
+    Column(Modifier.statusBarsPadding()) {
         TopBar(stringResource(R.string.manga_link_choose, manga.title))
         OutlinedButton(onClick = { choose(null) }, modifier = Modifier.edges()) { Text(stringResource(R.string.manga_link_none)) }
         SearchField(text, { text = it }, R.string.search_placeholder_manga) { query = text.trim() }
@@ -256,7 +277,7 @@ fun LinkMangaScreen(moduleId: String, manga: SearchItem, done: () -> Unit) {
 /** Finds a manga from the Library on a module, and links what is chosen, so it opens directly next time. */
 @Composable
 fun FindMangaScreen(media: Media, open: (Screen) -> Unit, found: (Screen.Manga) -> Unit) {
-    Column(Modifier.systemBarsPadding()) {
+    Column(Modifier.statusBarsPadding()) {
         TopBar(media.title.display())
         ModuleSearch(ModuleKind.MANGA, media.title.display(), open) { module, item ->
             Account.linkManga(module.id, item, media)

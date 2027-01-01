@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -68,7 +68,8 @@ fun DownloadsScreen(open: (Screen) -> Unit) {
         }
     }
 
-    Column(Modifier.systemBarsPadding()) {
+    Ground(all.firstOrNull()?.item?.image())
+    Column(Modifier.statusBarsPadding()) {
         TopBar(stringResource(R.string.downloads_title), back = false)
         if (all.isEmpty()) {
             EmptyView(ImageVector.vectorResource(R.drawable.ic_download), stringResource(R.string.downloads_empty))
@@ -79,7 +80,7 @@ fun DownloadsScreen(open: (Screen) -> Unit) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.edges(),
         )
         val edges = LocalEdges.current
-        LazyColumn(contentPadding = PaddingValues(edges.start, 16.dp, edges.end, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(contentPadding = PaddingValues(edges.start, 16.dp, edges.end, edges.bottom + 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((title, entries) in all.groupBy { it.item.title }) {
                 item(key = "title:$title") { Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp).animateItem()) }
                 items(entries, key = { it.id }) { entry ->
@@ -95,6 +96,11 @@ fun DownloadsScreen(open: (Screen) -> Unit) {
             }
         }
     }
+}
+
+private fun Saved.image() = when (this) {
+    is Saved.Episode -> progress.imageUrl
+    is Saved.Chapter -> manga.image.ifEmpty { null }
 }
 
 @Composable
@@ -126,7 +132,7 @@ fun DownloadChip(on: Boolean, modifier: Modifier = Modifier, change: (Boolean) -
         change(!on)
     }
     FilterChip(
-        on, { press() }, { Text(stringResource(R.string.downloads_choose)) }, modifier,
+        on, { press() }, { Text(stringResource(R.string.downloads_choose)) }, modifier, ground = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
         leadingIcon = { Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp)) },
     )
 }

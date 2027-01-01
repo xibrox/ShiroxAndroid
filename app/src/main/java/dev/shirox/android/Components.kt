@@ -57,9 +57,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
@@ -301,8 +303,8 @@ val LocalBareRows = compositionLocalOf { false }
 
 /**
  * A poster, or with [wide] a picture of an episode. Cards are focusable, so the same grid works with touch and a TV remote; the focused
- * one grows and gets a border so it's visible from the sofa. [hero] lets it fly to the next screen,
- * and names it for coming back with a remote.
+ * one grows and gets a border so it's visible from the sofa. [hero] names it for coming back
+ * with a remote.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -328,7 +330,6 @@ fun MediaCard(
     Column(modifier.press()) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f)
-                .shared(hero, posterShape)
                 // On a TV only the picture inside grows. Were it what has the focus, the lists would
                 // follow its changing edges and shift a little with every step.
                 .then(if (tv) Modifier else Modifier.clip(posterShape))
@@ -419,7 +420,7 @@ fun Tile(
         }
     }
     if (isTv()) TvSurface(onClick, modifier, LocalTile.current, tileShape, ink = color, grow = 1.015f, content = content)
-    else Surface(onClick, modifier.press(), true, tileShape, MaterialTheme.colorScheme.surfaceContainerHigh, color, content = content)
+    else Surface(onClick, modifier.press(), true, tileShape, LocalTile.current, color, content = content)
 }
 
 /** The small print on whatever it's on, which turns white under a remote. */
@@ -510,7 +511,7 @@ fun PosterGrid(state: LazyGridState = rememberLazyGridState(), scrolls: Boolean 
             columns = GridCells.Adaptive(110.dp),
             modifier = enter.fillMaxSize(),
             state = state,
-            contentPadding = PaddingValues(edges.start, if (tv) 20.dp else 16.dp, edges.end, if (tv) 48.dp else 16.dp),
+            contentPadding = PaddingValues(edges.start, if (tv) 20.dp else 16.dp, edges.end, if (tv) 48.dp else edges.bottom + 16.dp),
             horizontalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(if (tv) 24.dp else 18.dp),
             userScrollEnabled = scrolls,

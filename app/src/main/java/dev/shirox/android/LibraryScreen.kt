@@ -2,7 +2,7 @@ package dev.shirox.android
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
@@ -46,8 +46,8 @@ fun LibraryScreen(open: (Screen) -> Unit) {
     var manga by rememberSaveable { mutableStateOf(false) }
     val list by load(Account.listKey(manga)) { Account.list(manga) }
     var chosen by rememberSaveable { mutableStateOf(ListStatus.CURRENT) }
-    if (isTv()) Ground((list as? Load.Ready)?.value?.firstOrNull { it.status == chosen }?.media?.coverLarge)
-    Column(Modifier.systemBarsPadding()) {
+    Ground((list as? Load.Ready)?.value?.firstOrNull { it.status == chosen }?.media?.coverLarge)
+    Column(Modifier.statusBarsPadding()) {
         TopBar(stringResource(R.string.library_title), back = false)
         KindChips(manga) { manga = it }
         LoadView(list, { PosterBones() }) { entries -> Entries(entries, manga, chosen, { chosen = it }, open) }

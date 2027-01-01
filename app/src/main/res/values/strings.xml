@@ -10,7 +10,9 @@
     <string name="search_placeholder">Search anime</string>
     <string name="search_no_results">No results for \"%1$s\"</string>
     <string name="home_title">Home</string>
-    <string name="home_details">Details</string>
+    <string name="home_watching">Watching</string>
+    <string name="home_reading">Reading</string>
+    <string name="home_see_all">See All</string>
     <string name="common_back">Back</string>
     <string name="common_clear">Clear</string>
     <string name="common_more">More</string>
@@ -23,7 +25,6 @@
     <string name="error_rate_limited">AniList is busy right now. Try again in a minute.</string>
     <string name="error_network">Couldn\'t reach AniList. Check your connection.</string>
     <string name="error_generic">Something went wrong loading this page.</string>
-    <string name="detail_score">%1$d%%</string>
     <plurals name="detail_episodes">
         <item quantity="one">%1$d episode</item>
         <item quantity="other">%1$d episodes</item>

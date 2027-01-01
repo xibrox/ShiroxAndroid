@@ -15,12 +15,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,10 +26,25 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
@@ -43,9 +54,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
@@ -64,7 +72,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -77,6 +86,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,6 +116,8 @@ sealed interface Screen {
     data object Home : Screen
     data object Search : Screen
     data object Library : Screen
+    /** One of Home's lists, all of it. */
+    data class All(val list: HomeList) : Screen
     /** The rest is what the poster chosen already knew, on screen while the page loads. */
     data class Detail(val id: Long, val title: String, val cover: String?, val hero: String? = null) : Screen
     /** Movies or shows. */
@@ -214,19 +226,20 @@ private fun Tab.icon(): Painter = when (this) {
     Tab.SETTINGS -> rememberVectorPainter(Icons.Filled.Settings)
 }
 
-/** Nobody to show a library of without an account, and a phone's bar has no room for movies and shows, which are in Search there. */
+/** Nobody to show a library of without an account, and a phone has movies and shows among Home's lists. */
 private fun tabs(tv: Boolean) = Tab.entries.filter { (it != Tab.LIBRARY || Account.current != null) && (tv || it != Tab.MOVIES && it != Tab.SHOWS) }
 
-private val barHeight = 80.dp
+/** A phone's bar and the gap under it, over which pages go on. */
+private val barHeight = 72.dp
 
 /** A place in the stack; the same screen can be in it twice. */
 private data class Entry(val index: Int, val screen: Screen) {
     val key get() = "$index:$screen"
-    val isTab get() = index < 2 && Tab.entries.any { it.screen == screen }
+    /** On a phone movies and shows are opened from Home. */
+    fun isTab(tv: Boolean) = index < 2 && Tab.entries.any { it.screen == screen } && (tv || screen !is Screen.Titles)
     val full get() = screen is Screen.Player || screen is Screen.Reader
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun ShiroxApp(goOn: String? = null, went: () -> Unit = {}) {
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
@@ -272,14 +285,15 @@ fun ShiroxApp(goOn: String? = null, went: () -> Unit = {}) {
         val open: (Screen) -> Unit = { if (entry == top()) stack.add(it) }
         val leave = { if (entry == top()) back() }
         saved.SaveableStateProvider(entry.key) {
-            val edges = if (!tv) phoneEdges else if (entry.isTab) tvTabEdges else tvEdges
+            val edges = if (tv) if (entry.isTab(true)) tvTabEdges else tvEdges else phoneEdges.copy(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (entry.isTab(false)) barHeight else 0.dp)
             CompositionLocalProvider(LocalEdges provides edges, LocalLastFocus provides last, LocalOpen provides open, LocalFocusMemory provides rememberSaveable { mutableStateOf<String?>(null) }) {
                 when (val screen = entry.screen) {
                     Screen.Home -> HomeScreen(open)
                     Screen.Search -> SearchScreen(open)
                     Screen.Library -> LibraryScreen(open)
+                    is Screen.All -> AllScreen(screen.list, open)
                     is Screen.Detail -> DetailScreen(screen, open)
-                    is Screen.Titles -> if (tv) TvTitles(screen.kind, open) else TitlesList(screen.kind, open)
+                    is Screen.Titles -> if (tv) TvTitles(screen.kind, open) else TitlesScreen(screen.kind, open)
                     is Screen.TitlePage -> TitleScreen(screen, open)
                     is Screen.Watch -> WatchScreen(screen.show, screen.tried, open)
                     is Screen.Episodes -> EpisodesScreen(screen.moduleId, screen.href, screen.show, screen.resume, open)
@@ -320,14 +334,8 @@ fun ShiroxApp(goOn: String? = null, went: () -> Unit = {}) {
                 return@Surface
             }
             Box(Modifier.enter()) {
-                SharedTransitionLayout {
-                    AnimatedContent(entry, transitionSpec = { change(tv, weak) }, contentKey = { it.key }, label = "screen") { shown ->
-                        CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout.takeIf { !tv }, LocalScreenVisibility provides this) {
-                            Box(Modifier.fillMaxSize().padding(bottom = if (shown.isTab && !tv) barHeight else 0.dp)) { Show(shown) }
-                        }
-                    }
-                }
-                if (tv && entry.isTab) {
+                AnimatedContent(entry, transitionSpec = { change(tv, weak) }, contentKey = { it.key }, label = "screen") { shown -> Box(Modifier.fillMaxSize()) { Show(shown) } }
+                if (tv && entry.isTab(true)) {
                     SideMenu(
                         tabs(tv = true).map { tab -> MenuItem(stringResource(tab.label), tab.icon(), tab.screen == entry.screen, tab == Tab.DOWNLOADS && Downloads.busy()) { choose(tab) } },
                         last, home = { choose(Tab.HOME) }.takeIf { entry.screen != Screen.Home },
@@ -335,7 +343,7 @@ fun ShiroxApp(goOn: String? = null, went: () -> Unit = {}) {
                 }
                 if (!tv) {
                     AnimatedVisibility(
-                        entry.isTab, Modifier.align(Alignment.BottomCenter),
+                        entry.isTab(false), Modifier.align(Alignment.BottomCenter),
                         enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
                     ) { TabBar(entry.screen, ::choose) }
                 }
@@ -351,52 +359,45 @@ private fun Modifier.enter(): Modifier = composed {
     graphicsLayer { this.alpha = alpha.value }
 }
 
-/** Tabs fade, going further in slides one way and coming back the other, and a flying poster leads by itself. */
+/** Tabs fade, and going further in slides one way and coming back the other. */
 private fun AnimatedContentTransitionScope<Entry>.change(tv: Boolean, weak: Boolean): ContentTransform {
     // A TV's artwork goes over from one page to the next by itself. Two whole screens fading into each other
     // is the heaviest thing there is to draw.
     if (tv || weak) return EnterTransition.None togetherWith ExitTransition.None
     val from = initialState
     val to = targetState
-    // The details page, being opened or left.
-    val poster = when (val page = (if (to.index > from.index) to else from).screen) {
-        is Screen.Detail -> page.hero != null
-        is Screen.TitlePage -> page.hero != null
-        else -> false
-    }
     val fade = fadeIn(tween(220, 60)) togetherWith fadeOut(tween(120))
     return when {
-        from.isTab && to.isTab -> fade
-        poster -> fadeIn(tween(300)) togetherWith fadeOut(tween(300))
+        from.isTab(false) && to.isTab(false) -> fade
         to.index > from.index -> fadeIn(tween(260)) + slideInHorizontally(tween(320)) { it / 6 } togetherWith fadeOut(tween(200)) + slideOutHorizontally(tween(320)) { -it / 12 }
         to.index < from.index -> fadeIn(tween(260)) + slideInHorizontally(tween(320)) { -it / 12 } togetherWith fadeOut(tween(200)) + slideOutHorizontally(tween(320)) { it / 6 }
         else -> fade
     }
 }
 
+/** A phone's tabs, floating over the end of the page. */
 @Composable
 private fun TabBar(current: Screen, choose: (Tab) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Row(
+        Modifier.navigationBarsPadding().padding(bottom = 8.dp).widthIn(max = 420.dp).padding(horizontal = 16.dp).fillMaxWidth().height(barHeight - 8.dp)
+            .background(Color(0xFF1C1C1F), CircleShape).border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape).padding(6.dp).selectableGroup(),
+    ) {
         for (tab in tabs(tv = false)) {
             val chosen = tab.screen == current
-            val scale by animateFloatAsState(if (chosen) 1.1f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "tab")
-            NavigationBarItem(
-                selected = chosen,
-                onClick = {
+            val lit by animateFloatAsState(if (chosen) 1f else 0f, tween(200), label = "tab")
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clip(CircleShape).drawBehind { drawRect(Color.White, alpha = lit * 0.14f) }.selectable(chosen, role = Role.Tab) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     choose(tab)
-                },
-                icon = {
-                    BadgedBox({ if (tab == Tab.DOWNLOADS && Downloads.busy()) Badge() }, Modifier.scale(scale)) {
-                        // Its name is right below it.
-                        Icon(tab.icon(), null)
-                    }
-                },
+                }.graphicsLayer { alpha = 0.6f + lit * 0.4f },
+                Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+            ) {
+                // Its name is right below it.
+                BadgedBox({ if (tab == Tab.DOWNLOADS && Downloads.busy()) Badge() }) { Icon(tab.icon(), null, Modifier.size(23.dp)) }
                 // Five of them only just fit a narrow phone.
-                label = { Text(stringResource(tab.label), softWrap = false, overflow = TextOverflow.Visible, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp)) },
-                colors = NavigationBarItemDefaults.colors(selectedTextColor = MaterialTheme.colorScheme.onSurface),
-            )
+                Text(stringResource(tab.label), softWrap = false, overflow = TextOverflow.Visible, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp))
+            }
         }
     }
 }

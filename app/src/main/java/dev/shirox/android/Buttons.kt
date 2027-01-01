@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -108,9 +109,10 @@ fun IconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Com
     if (isTv()) TvSurface(onClick, modifier, Color.Transparent, CircleShape) { Box(Modifier.size(44.dp), Alignment.Center) { content() } }
     else androidx.compose.material3.IconButton(onClick, modifier.press(), content = content)
 
+/** On a phone it has [ground] under it until it's chosen, for where there is a picture behind. */
 @Composable
-fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, leadingIcon: (@Composable () -> Unit)? = null) {
-    if (!isTv()) return androidx.compose.material3.FilterChip(selected, onClick, label, modifier.press(), leadingIcon = leadingIcon)
+fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, ground: Color = Color.Transparent, leadingIcon: (@Composable () -> Unit)? = null) {
+    if (!isTv()) return androidx.compose.material3.FilterChip(selected, onClick, label, modifier.press(), leadingIcon = leadingIcon, colors = FilterChipDefaults.filterChipColors(containerColor = ground))
     val chosen = selected
     TvSurface(
         onClick, modifier.semantics { this.selected = chosen }, Color.White.copy(alpha = if (chosen) 0.16f else 0f), CircleShape,

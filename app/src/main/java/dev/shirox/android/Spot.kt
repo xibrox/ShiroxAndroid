@@ -10,13 +10,17 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -53,7 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * A show, movie or manga as a TV page tells about it: what the remote is on, or what Home features.
+ * A show, movie or manga as a page tells about it: what a TV's remote is on, or what Home features.
  * [more] asks for what isn't known yet, blocking.
  */
 data class Spot(
@@ -69,7 +72,11 @@ data class Spot(
     /** Stands in for it. */
     val poster: String? = null,
     val logo: String? = null,
+    /** A poster large enough to fill a phone. */
+    val tall: String? = null,
     val open: Screen? = null,
+    /** Straight to where it can be watched. */
+    val watch: ShowInfo? = null,
     val more: (() -> Spot)? = null,
 )
 
@@ -87,18 +94,19 @@ fun Media.spot(title: String, note: String? = null, hero: String? = null): Spot 
     val cover = coverExtraLarge ?: coverLarge
     val bare = Spot(
         "anilist:$id", title, note, averageScore?.let { "$it%" }, listOfNotNull(seasonYear?.toString()), genres,
-        description?.let { oneLine(anilistPlainDescription(it)) }, poster = cover, open = Screen.Detail(id, title, cover, hero),
+        description?.let { oneLine(anilistPlainDescription(it)) }, poster = cover, open = Screen.Detail(id, title, cover, hero), watch = show(title),
     )
     return bare.copy(more = {
         val art = artworkOf(id)
-        bare.copy(picture = art?.background ?: bannerImage, logo = art?.logo)
+        bare.copy(picture = art?.background ?: bannerImage, logo = art?.logo, tall = art?.poster)
     })
 }
 
 fun Title.spot(note: String? = null, hero: String? = null): Spot {
     val bare = Spot(
         "imdb:$id", name, note, rating, listOfNotNull(year, runtime), genres, description?.let(::oneLine), background, poster, logo,
-        Screen.TitlePage(kind, id, name, poster, hero),
+        // The same picture is kept in three sizes.
+        poster?.replace("/poster/small/", "/poster/big/"), Screen.TitlePage(kind, id, name, poster, hero), show(),
     )
     // Search answers with a name and a poster.
     return if (description != null) bare else bare.copy(more = { Core.cachedNow("title:$id") { titleDetails(kind, id) }.spot(note, hero) })
@@ -132,7 +140,7 @@ fun mangaSpot(moduleId: String, manga: SearchItem, note: String? = null): Spot {
     } ?: return bare
     val media = Core.cachedNow("detail:$id") { Core.anilist.detail(id) }
     val art = media.relations.firstOrNull { it.relationType == "ADAPTATION" && it.mediaType == "ANIME" }?.let { artworkOf(it.id) }
-    return media.spot(manga.title, note).copy(key = bare.key, poster = bare.poster ?: media.coverLarge, picture = art?.background ?: media.bannerImage, logo = art?.logo, more = null)
+    return media.spot(manga.title, note).copy(key = bare.key, poster = bare.poster ?: media.coverLarge, picture = art?.background ?: media.bannerImage, logo = art?.logo, tall = media.coverExtraLarge ?: media.coverLarge, more = null)
 }
 
 private fun oneLine(text: String) = text.replace(Regex("\\s+"), " ")
@@ -183,11 +191,12 @@ fun TitleMark(title: String, logo: String?, style: TextStyle, modifier: Modifier
 @Composable
 fun SpotLine(spot: Spot, genres: Boolean) = FactsLine(spot.score, listOfNotNull(spot.note) + spot.facts + if (genres) spot.genres.take(3) else emptyList(), spot.poster)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FactsLine(score: String?, facts: List<String>, poster: String?) {
     if (score == null && facts.isEmpty()) return
     val color by animateColorAsState(artworkTint(poster).accent, label = "facts")
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (score != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Star, null, Modifier.size(16.dp), color)
@@ -195,17 +204,6 @@ fun FactsLine(score: String?, facts: List<String>, poster: String?) {
             }
         }
         for (fact in facts) Text(fact, color = color, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** On a phone's page; a TV has them among the facts. */
-@Composable
-fun GenreChips(genres: List<String>) {
-    if (genres.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (genre in genres.take(4)) {
-            Text(genre, Modifier.background(Color.White.copy(alpha = 0.14f), CircleShape).padding(horizontal = 14.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
-        }
     }
 }
 

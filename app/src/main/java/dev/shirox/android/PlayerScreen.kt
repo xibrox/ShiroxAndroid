@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -153,10 +152,9 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
         val show = progress.anilistId?.takeIf { !progress.isExtra } ?: return@LaunchedEffect
         state.segments = Core.cached("skips:$show:${progress.episodeNumber}") { skipSegments(show, progress.episodeNumber) }
     }
-    val tv = isTv()
     var name by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        if (!tv || progress.isMovie || progress.isExtra) return@LaunchedEffect
+        if (progress.isMovie || progress.isExtra) return@LaunchedEffect
         name = try {
             withContext(Dispatchers.IO) { episodesOf(progress.titleId, progress.anilistId) }
                 .firstOrNull { it.season == (progress.season ?: 1) && it.number == progress.episodeNumber }?.name
@@ -190,12 +188,9 @@ fun PlayerScreen(stream: StreamResult, progress: WatchProgress, download: String
                 // shortcut: filling the screen also cuts styled subtitles at its edges; draw those over the whole screen if that is missed.
                 it.resizeMode = if (state.fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 if (look.isNotEmpty()) it.subtitleView?.dress(it.height)
-                // Up out of the way of the controls.
-                val up = when {
-                    !state.covered -> 0f
-                    tv -> (state.reach - Settings.subtitlePlace.fraction * it.height).coerceAtLeast(0f)
-                    else -> it.resources.displayMetrics.density * 110
-                }
+                // Up out of the way of the controls, where the picture isn't above them anyway.
+                val picture = it.subtitleView?.height ?: 0
+                val up = if (!state.covered) 0f else (state.reach - (it.height - picture) / 2 - Settings.subtitlePlace.fraction * picture).coerceAtLeast(0f)
                 it.subtitleView?.animate()?.translationY(-up)?.setDuration(200)
             },
         )

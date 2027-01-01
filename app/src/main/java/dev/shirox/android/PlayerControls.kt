@@ -11,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -26,12 +25,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,6 +79,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -95,6 +96,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,7 +146,7 @@ class PlayerState(context: Context, val player: ExoPlayer, private val subtitles
     var fill by mutableStateOf(false)
     /** The controls are over the picture's lower edge. */
     var covered by mutableStateOf(false)
-    /** How far up they reach on a TV, in pixels. */
+    /** How far up they reach, in pixels. */
     var reach by mutableIntStateOf(0)
     /** Playing faster for as long as a key or finger is held. */
     var boosted by mutableStateOf(false)
@@ -295,7 +297,8 @@ private class Choice(val label: String, val chosen: Boolean, val choose: () -> U
 @Composable
 fun PlayerControls(state: PlayerState, title: String, episode: String, poster: String?, next: (() -> Unit)?) {
     val tv = isTv()
-    val tint = if (tv) artworkTint(poster) else ArtworkTint.Neutral
+    val tint = artworkTint(poster)
+    val upright = LocalConfiguration.current.run { screenHeightDp > screenWidthDp }
     val context = LocalContext.current
     var shown by remember { mutableStateOf(true) }
     // The time bar alone, for skipping without opening the rest.
@@ -359,6 +362,11 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
         if (state.error == null) runCatching { (if (shown) main else screen).requestFocus() }
     }
     BackHandler(enabled = tv && shown && state.playing && state.error == null) { shown = false }
+
+    fun press() {
+        state.toggle()
+        touched++
+    }
 
     /** [held] is how many times a held key has repeated: the longer, the bigger the steps. */
     fun skip(forward: Boolean, held: Int = 0) {
@@ -434,19 +442,11 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
             })
         }
         AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(260))) {
-            // On a TV everything is at the bottom, and the picture is left alone above it.
-            Box(Modifier.fillMaxSize().background(if (tv) Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.9f)) else Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.3f to Color.Black.copy(alpha = 0.15f), 0.55f to Color.Black.copy(alpha = 0.15f), 1f to Color.Black.copy(alpha = 0.9f))))
+            // Everything is at the bottom, and the picture is left alone above it.
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = if (tv) 0f else 0.5f), 0.2f to Color.Transparent, 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.9f))))
         }
-        val margins = if (tv) Modifier.padding(horizontal = 48.dp, vertical = 32.dp) else Modifier.safeDrawingPadding().padding(16.dp)
-        if (!tv) AnimatedVisibility(shown, margins, enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { -it / 2 }, exit = fadeOut(tween(200)) + slideOutVertically(tween(240)) { -it / 2 }) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                BackButton()
-                Column(Modifier.weight(1f)) {
-                    Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(episode, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                }
-            }
-        }
+        val margins = if (tv) Modifier.padding(horizontal = 48.dp, vertical = 32.dp) else Modifier.safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp)
+        if (!tv) AnimatedVisibility(shown, margins, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) { BackButton() }
         val failed = state.error != null
         if (failed) {
             Column(Modifier.align(Alignment.Center).padding(32.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
@@ -460,15 +460,6 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), Color.White, strokeWidth = 3.dp)
         }
         if (!tv && !failed) {
-            AnimatedVisibility(shown, Modifier.align(Alignment.Center), enter = fadeIn() + scaleIn(initialScale = 0.85f), exit = fadeOut() + scaleOut(targetScale = 0.85f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ skip(false) }) { Icon(painterResource(R.drawable.ic_rewind), pluralStringResource(R.plurals.player_back, Settings.skipLength, Settings.skipLength), Modifier.size(32.dp), Color.White) }
-                    Box(Modifier.size(72.dp), Alignment.Center) {
-                        if (!state.waiting) IconButton({ state.toggle(); touched++ }, Modifier.size(72.dp)) { PlayIcon(state.playing, Modifier.size(52.dp)) }
-                    }
-                    IconButton({ skip(true) }) { Icon(painterResource(R.drawable.ic_forward), pluralStringResource(R.plurals.player_forward, Settings.skipLength, Settings.skipLength), Modifier.size(32.dp), Color.White) }
-                }
-            }
             flash?.let { forward ->
                 Icon(
                     painterResource(if (forward) R.drawable.ic_forward else R.drawable.ic_rewind), null,
@@ -499,15 +490,17 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
                     }
                 }
             }
-            val bar = with(LocalDensity.current) { 32.dp.roundToPx() }
-            Column(Modifier.onSizeChanged { state.reach = it.height + bar }, Arrangement.spacedBy(if (tv) 2.dp else 6.dp)) {
-                if (tv) {
-                    AnimatedVisibility(shown && !failed, enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 3 }, exit = fadeOut(tween(200)) + slideOutVertically(tween(240)) { it / 3 }) {
-                        TvTitleRow(state, title, episode, tint, main, time, ::skip)
+            val density = LocalDensity.current
+            val bar = with(density) { if (tv) 32.dp.roundToPx() else WindowInsets.safeDrawing.getBottom(density) + 12.dp.roundToPx() }
+            Column(Modifier.onSizeChanged { state.reach = it.height + bar }, Arrangement.spacedBy(if (upright) 14.dp else 2.dp)) {
+                AnimatedVisibility(shown && !failed, enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 3 }, exit = fadeOut(tween(200)) + slideOutVertically(tween(240)) { it / 3 }) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.Bottom) {
+                        PlayerTitle(title, episode, tint, Modifier.weight(1f).padding(bottom = 6.dp), if (upright) 2 else 1)
+                        if (!upright) Transport(state, tint, main, time, 60.dp, ::press, ::skip)
                     }
                 }
                 AnimatedVisibility((shown || peek) && !failed, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) {
-                    SeekBar(state, enabled = shown, tint.accent, if (tv) Modifier.focusRequester(time).focusProperties { up = main } else Modifier, onKey = ::skip) {
+                    SeekBar(state, enabled = shown, upright, tint.accent, if (tv) Modifier.focusRequester(time).focusProperties { up = main } else Modifier, onKey = ::skip) {
                         dragging = it
                         touched++
                     }
@@ -515,16 +508,15 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
                 AnimatedVisibility(shown && !failed, enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 2 }, exit = fadeOut(tween(200)) + slideOutVertically(tween(240)) { it / 2 }) {
                     // A movie, the one without an episode, has no opening.
                     val opening = state.segments.isEmpty() && episode.isNotEmpty()
-                    if (tv) return@AnimatedVisibility TvWords(state, opening, time, next) { panel = it }
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                        if (next != null) {
-                            TextButton(next) {
-                                Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp))
-                                Text(stringResource(R.string.player_next), Modifier.padding(start = 6.dp))
-                            }
+                    if (!upright) return@AnimatedVisibility PlayerWords(state, opening, time, next) { panel = it }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // The play button is in the middle whatever is beside it.
+                        Box(Modifier.fillMaxWidth(), Alignment.Center) {
+                            if (opening) Box(Modifier.align(Alignment.CenterStart).offset(x = -wordInset)) { PlayerWord({ state.skip(OPENING * 1000L) }) { Text(stringResource(R.string.player_skip_opening, OPENING)) } }
+                            Transport(state, tint, main, time, 74.dp, ::press, ::skip)
+                            if (next != null) Box(Modifier.align(Alignment.CenterEnd).offset(x = wordInset)) { PlayerWord(next) { Icon(painterResource(R.drawable.ic_next), stringResource(R.string.player_next), Modifier.size(26.dp)) } }
                         }
-                        if (opening) TextButton({ state.skip(OPENING * 1000L) }) { Text(stringResource(R.string.player_skip_opening, OPENING)) }
-                        for (each in Panel.entries) if (offers(each, state)) TextButton({ panel = each }) { Text(stringResource(each.label)) }
+                        PlayerWords(state, false, time, null) { panel = it }
                     }
                 }
             }
@@ -550,20 +542,20 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
     }
 }
 
-/** What is playing, and the buttons that play it, as in the Apple app's full-screen player. */
+/** What is playing, as in the Apple app's full-screen player. */
 @Composable
-private fun TvTitleRow(state: PlayerState, title: String, episode: String, tint: ArtworkTint, main: FocusRequester, time: FocusRequester, skip: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.Bottom) {
-        Column(Modifier.weight(1f).padding(bottom = 6.dp)) {
-            if (episode.isNotEmpty()) Text(episode, color = tint.accent, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(title, color = Color.White, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        // Without being told, the remote passes the time line: its middle is too far off to the side.
-        Row(Modifier.focusProperties { down = time }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            SkipKey(false) { skip(false) }
-            TintButton(state::toggle, Modifier.focusRequester(main), tint, 60.dp) { PlayIcon(state.playing, Modifier.size(32.dp)) }
-            SkipKey(true) { skip(true) }
-        }
+private fun PlayerTitle(title: String, episode: String, tint: ArtworkTint, modifier: Modifier, lines: Int) = Column(modifier) {
+    if (episode.isNotEmpty()) Text(episode, color = tint.accent, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(title, color = Color.White, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun Transport(state: PlayerState, tint: ArtworkTint, main: FocusRequester, time: FocusRequester, size: Dp, toggle: () -> Unit, skip: (Boolean) -> Unit) =
+    // Without being told, the remote passes the time line: its middle is too far off to the side.
+    Row(Modifier.focusProperties { down = time }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        SkipKey(false) { skip(false) }
+        TintButton(toggle, Modifier.focusRequester(main).press(), tint, size) { PlayIcon(state.playing, Modifier.size(size * 0.53f)) }
+        SkipKey(true) { skip(true) }
     }
 
 /** A round arrow with the seconds in it. */
@@ -581,7 +573,7 @@ private fun SkipKey(forward: Boolean, click: () -> Unit) {
 
 /** The settings as words, and on the right what comes next. */
 @Composable
-private fun TvWords(state: PlayerState, opening: Boolean, time: FocusRequester, next: (() -> Unit)?, open: (Panel) -> Unit) = Row(Modifier.fillMaxWidth().focusProperties { up = time }, verticalAlignment = Alignment.CenterVertically) {
+private fun PlayerWords(state: PlayerState, opening: Boolean, time: FocusRequester, next: (() -> Unit)?, open: (Panel) -> Unit) = Row(Modifier.fillMaxWidth().focusProperties { up = time }, verticalAlignment = Alignment.CenterVertically) {
     // The words at either end line up with the rest, not their buttons' edges.
     Row(Modifier.weight(1f).offset(x = -wordInset - 4.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
         for (each in Panel.entries) {
@@ -589,17 +581,17 @@ private fun TvWords(state: PlayerState, opening: Boolean, time: FocusRequester, 
             val choices = choices(each, state)
             when (each) {
                 // Two choices: the word is the other one.
-                Panel.PICTURE -> choices.first { !it.chosen }.let { TvWord(it.choose) { Text(it.label) } }
-                Panel.QUALITY -> TvWord({ open(each) }) { Text(choices.drop(1).firstOrNull { it.chosen }?.label ?: stringResource(each.label)) }
-                Panel.SPEED -> TvWord({ open(each) }) { Text(stringResource(R.string.player_times, state.speed.toString().removeSuffix(".0"))) }
-                else -> TvWord({ open(each) }) { Text(stringResource(each.label)) }
+                Panel.PICTURE -> choices.first { !it.chosen }.let { PlayerWord(it.choose) { Text(it.label) } }
+                Panel.QUALITY -> PlayerWord({ open(each) }) { Text(choices.drop(1).firstOrNull { it.chosen }?.label ?: stringResource(each.label)) }
+                Panel.SPEED -> PlayerWord({ open(each) }) { Text(stringResource(R.string.player_times, state.speed.toString().removeSuffix(".0"))) }
+                else -> PlayerWord({ open(each) }) { Text(stringResource(each.label)) }
             }
         }
     }
     Row(Modifier.offset(x = wordInset)) {
-        if (opening) TvWord({ state.skip(OPENING * 1000L) }) { Text(stringResource(R.string.player_skip_opening, OPENING)) }
+        if (opening) PlayerWord({ state.skip(OPENING * 1000L) }) { Text(stringResource(R.string.player_skip_opening, OPENING)) }
         if (next != null) {
-            TvWord(next) {
+            PlayerWord(next) {
                 Text(stringResource(R.string.player_next))
                 Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp))
             }
@@ -610,7 +602,7 @@ private fun TvWords(state: PlayerState, opening: Boolean, time: FocusRequester, 
 private val wordInset = 14.dp
 
 @Composable
-private fun TvWord(click: () -> Unit, content: @Composable RowScope.() -> Unit) = TvSurface(click, Modifier.semantics { role = Role.Button }, Color.Transparent, CircleShape) {
+private fun PlayerWord(click: () -> Unit, content: @Composable RowScope.() -> Unit) = TvSurface(click, Modifier.semantics { role = Role.Button }, Color.Transparent, CircleShape) {
     ProvideTextStyle(MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) {
         Row(Modifier.height(42.dp).padding(horizontal = wordInset), Arrangement.spacedBy(7.dp), Alignment.CenterVertically, content)
     }
@@ -683,7 +675,7 @@ private fun choices(panel: Panel, state: PlayerState): List<Choice> {
 
 /** Where the episode is. Left and right move it on a TV, a finger drags it, and the picture follows once it stops. */
 @Composable
-private fun SeekBar(state: PlayerState, enabled: Boolean, accent: Color, focus: Modifier, onKey: (forward: Boolean, held: Int) -> Unit, drag: (Boolean) -> Unit) {
+private fun SeekBar(state: PlayerState, enabled: Boolean, upright: Boolean, accent: Color, focus: Modifier, onKey: (forward: Boolean, held: Int) -> Unit, drag: (Boolean) -> Unit) {
     val tv = isTv()
     var focused by remember { mutableStateOf(false) }
     var held by remember { mutableStateOf(false) }
@@ -694,7 +686,7 @@ private fun SeekBar(state: PlayerState, enabled: Boolean, accent: Color, focus: 
     val at = state.target ?: state.position
     val style = (if (tv) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge).copy(fontFeatureSettings = "tnum")
     // The line in pieces, parted where an opening or the credits begin and end.
-    val pieces = if (tv) remember(state.segments, state.duration) { pieces(state.segments, state.duration) } else listOf(0f, 1f)
+    val pieces = remember(state.segments, state.duration) { pieces(state.segments, state.duration) }
     val line = @Composable { modifier: Modifier ->
         Canvas(
             modifier.then(focus).height(28.dp)
@@ -745,21 +737,20 @@ private fun SeekBar(state: PlayerState, enabled: Boolean, accent: Color, focus: 
             if (knob > 0.dp) drawCircle(Color.White, knob.toPx(), Offset(size.width * (at / total).coerceIn(0f, 1f), size.height / 2))
         }
     }
-    if (tv) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(clock(at), color = Color.White, style = style)
-            line(Modifier.weight(1f))
-            Text(clock(state.duration), color = Color.White.copy(alpha = 0.7f), style = style)
-        }
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(Modifier.fillMaxWidth()) {
+    if (upright) {
+        Column {
+            line(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 Text(clock(at), color = Color.White, style = style)
-                Spacer(Modifier.weight(1f))
                 Text(clock(state.duration), color = Color.White.copy(alpha = 0.7f), style = style)
             }
-            line(Modifier.fillMaxWidth())
         }
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(clock(at), color = Color.White, style = style)
+        line(Modifier.weight(1f))
+        Text(clock(state.duration), color = Color.White.copy(alpha = 0.7f), style = style)
     }
 }
 

@@ -9,8 +9,6 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -20,14 +18,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,16 +31,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -485,10 +477,10 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
             list.requestScrollToItem(list.firstVisibleItemIndex, (list.firstVisibleItemScrollOffset * grown).toInt())
             Settings.pageWidth = to
         }
-        AnimatedVisibility(info && tv, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(info, enter = fadeIn(), exit = fadeOut()) {
             val page by remember { derivedStateOf { current().coerceAtMost(pages.lastIndex) } }
-            TvReaderBars(
-                TvReaderControls(
+            ReaderBars(
+                ReaderControls(
                     manga.title, chapterName, manga.image, chapters, chapterHref, previous, following, pages, page, rolling, long, paged(), next, ::jump,
                     {
                         rolling = it
@@ -499,35 +491,6 @@ private fun Pages(moduleId: String, manga: SearchItem, chapterHref: String, chap
                 ),
                 mode,
             )
-        }
-        AnimatedVisibility(info && !tv, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
-            val page by remember { derivedStateOf { (current() + 1).coerceAtMost(pages.size) } }
-            Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.92f)).systemBarsPadding().padding(vertical = 16.dp), Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.edges(), Arrangement.spacedBy(16.dp)) {
-                    Text("${manga.title} · $chapterName", Modifier.weight(1f), Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.library_progress, page, pages.size), color = Color.White)
-                }
-                if (previous != null || following != null) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).edges(), Arrangement.spacedBy(8.dp)) {
-                        previous?.let { OutlinedButton({ next(it) }) { Text(stringResource(R.string.manga_previous, it.name()), maxLines = 1) } }
-                        following?.let { OutlinedButton({ next(it) }) { Text(stringResource(R.string.manga_next, it.name()), maxLines = 1) } }
-                    }
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()).edges(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    if (long) Text(stringResource(R.string.reader_long), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)
-                    else for (each in ReadingMode.entries) {
-                        val chosen = Settings.readingMode == each
-                        FilterChip(chosen, { read(each) }, { Text(stringResource(each.label)) })
-                    }
-                    if (!paged() && room > PageWidth.normal.max) {
-                        Spacer(Modifier.width(16.dp))
-                        for (each in PageWidth.entries) {
-                            val chosen = Settings.pageWidth == each
-                            FilterChip(chosen, { widen(each) }, { Text(stringResource(each.label)) })
-                        }
-                    }
-                }
-            }
         }
     }
 }

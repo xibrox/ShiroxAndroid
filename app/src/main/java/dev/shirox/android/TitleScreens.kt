@@ -1,41 +1,28 @@
 package dev.shirox.android
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.shirox.core.Title
 import dev.shirox.core.TitleKind
@@ -49,12 +36,22 @@ fun Title.show() = ShowInfo(null, name, poster, null, airing, id, tmdbId, kind =
 
 fun WatchProgress.titleKind() = if (isMovie) TitleKind.MOVIE else TitleKind.SHOW
 
-/** The movies or shows people watch now, by genre. A TV has a page for each; a phone shows them before a search. */
+/** The movies or shows people watch now, by genre. On a TV each has a page of its own. */
 @Composable
 fun TitlesList(kind: TitleKind, open: (Screen) -> Unit) {
     val state by load("titles:$kind") { titlesHome(kind) }
     LoadView(state, { Column { repeat(3) { RowBones() } } }) { rows ->
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) { items(rows, key = { it.kind.name }) { TitleRowView(it, open) } }
+        LazyColumn(contentPadding = PaddingValues(bottom = LocalEdges.current.bottom + 24.dp)) { items(rows, key = { it.kind.name }) { TitleRowView(it, open) } }
+    }
+}
+
+@Composable
+fun TitlesScreen(kind: TitleKind, open: (Screen) -> Unit) {
+    val state by load("titles:$kind") { titlesHome(kind) }
+    Ground((state as? Load.Ready)?.value?.firstOrNull()?.titles?.firstOrNull()?.poster)
+    Column(Modifier.statusBarsPadding()) {
+        TopBar(stringResource(if (kind == TitleKind.MOVIE) R.string.titles_movies else R.string.titles_shows))
+        TitlesList(kind, open)
     }
 }
 
@@ -103,43 +100,30 @@ fun TitleScreen(screen: Screen.TitlePage, open: (Screen) -> Unit) {
         })
         return
     }
-    Box {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-            Box(Modifier.fillMaxWidth().height(260.dp)) {
-                Cover(title?.background ?: screen.poster, null, Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.4f), 0.4f to Color.Transparent, 1f to Color.Black)))
-            }
-            Column(Modifier.offset(y = (-72).dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
-                    Cover(screen.poster, screen.name, Modifier.width(124.dp).aspectRatio(2f / 3f).shared(screen.hero, posterShape).clip(posterShape))
-                    Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                        Text(screen.name, style = MaterialTheme.typography.headlineMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                        if (title != null) SpotLine(title.spot(), genres = false)
-                    }
-                }
-                when (val it = state) {
-                    Load.Loading -> DetailBones()
-                    is Load.Failed -> Box(Modifier.height(320.dp)) { ErrorView(it.error, it.retry) }
-                    is Load.Ready -> {
-                        WatchButtons(it.value.show(), open, Modifier.fillMaxWidth())
-                        GenreChips(it.value.genres)
-                        it.value.description?.let { text -> Synopsis(text) }
-                    }
-                }
+    ArtPage(title?.spot(), screen.name, { if (title != null) SpotLine(title.spot(seasonsNote(title)), genres = true) }) {
+        when (val it = state) {
+            Load.Loading -> DetailBones()
+            is Load.Failed -> Box(Modifier.height(320.dp)) { ErrorView(it.error, it.retry) }
+            is Load.Ready -> {
+                Column(Modifier.padding(16.dp), Arrangement.spacedBy(4.dp)) { WatchButtons(it.value.show(), open, Modifier.fillMaxWidth()) }
+                it.value.description?.let { text -> Synopsis(text, Modifier.padding(8.dp)) }
             }
         }
-        BackButton(Modifier.statusBarsPadding().padding(12.dp))
     }
 }
 
 @Composable
 private fun seasonsNote(title: Title): String? = title.episodes.maxOfOrNull { it.season }?.let { pluralStringResource(R.plurals.title_seasons, it, it) }
 
+private fun ShowInfo.started() = Core.library.continueWatching().firstOrNull { it.showKey == key() && it.moduleId != null && it.detailHref != null }
+
+/** Where it was left, or a look for it on the modules. */
+fun ShowInfo.goOn(): Screen = started()?.let { Screen.Episodes(it.moduleId!!, it.detailHref!!, this, it) } ?: Screen.Watch(this)
+
 /** Going on where it was left, or finding it on a module. */
 @Composable
 fun WatchButtons(show: ShowInfo, open: (Screen) -> Unit, modifier: Modifier = Modifier) {
-    val key = show.key()
-    val started = remember { Core.library.continueWatching().firstOrNull { it.showKey == key && it.moduleId != null && it.detailHref != null } }
+    val started = remember { show.started() }
     if (started == null) {
         Button({ open(Screen.Watch(show)) }, modifier.remembersFocus("watch", first = true), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)) {
             Icon(Icons.Filled.PlayArrow, null)
