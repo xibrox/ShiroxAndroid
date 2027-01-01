@@ -1,10 +1,8 @@
 package dev.shirox.android
 
 import android.annotation.SuppressLint
-import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -50,12 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
@@ -75,12 +74,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil3.compose.AsyncImage
-import coil3.imageLoader
-import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
 
 /** How far a screen's content stays from its sides: a TV may cut off the edge, and its menu is on the left. */
@@ -88,7 +85,7 @@ data class Edges(val start: Dp, val end: Dp)
 
 val phoneEdges = Edges(16.dp, 16.dp)
 val tvEdges = Edges(48.dp, 48.dp)
-val tvTabEdges = Edges(96.dp, 48.dp)
+val tvTabEdges = Edges(100.dp, 48.dp)
 val LocalEdges = compositionLocalOf { phoneEdges }
 
 fun Modifier.edges(): Modifier = composed { LocalEdges.current.let { padding(start = it.start, end = it.end) } }
@@ -108,52 +105,54 @@ object Still : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
 
+/** What was last behind a page, for the next one to start from instead of from black. */
+private var lastBacking: Backing? = null
+
 /**
- * The artwork behind a TV screen, all of it, darker where words and rows are. Without a wide picture the
- * poster stands on the right, melting into the [ground]. It changes only once the next one is there.
+ * The artwork behind a TV screen, melting into a dark colour of its poster where words and rows are. On a
+ * [stage] it stands free of them at the top right. It changes only once the next one is there.
+ *
+ * It's one picture with its shades in it: mixing them anew for every frame is more than a TV's chip can do.
  */
 @Composable
-fun Backdrop(spot: Spot?, dim: Float = 1f, ground: Color = Color.Black) {
-    val base by animateColorAsState(ground, tween(500), label = "ground")
+fun Backdrop(spot: Spot?, dim: Float = 1f, stage: Boolean = false) {
     val context = LocalContext.current
-    val wide = spot?.picture != null
-    val wanted = (spot?.picture ?: spot?.poster)?.let { it to wide }
-    var ready by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    // Half the width of a 4K TV's screen, which is what apps draw at: more would only cost memory.
-    fun picture(of: Pair<String, Boolean>) = ImageRequest.Builder(context).data(of.first).memoryCacheKey("${of.first}#backdrop").size(if (of.second) 1920 else 1344, if (of.second) 1080 else 760).build()
-    LaunchedEffect(wanted) {
-        if (wanted == null) return@LaunchedEffect
-        context.imageLoader.execute(picture(wanted))
-        ready = wanted
+    var under by remember { mutableStateOf<Backing?>(null) }
+    var shown by remember { mutableStateOf(lastBacking) }
+    val fade = remember { Animatable(1f) }
+    LaunchedEffect(spot?.picture, spot?.poster, stage) {
+        // Only words so far: what is there stays until there is more.
+        if (spot == null || spot.picture == null && spot.poster == null) return@LaunchedEffect
+        val next = backing(context, spot, stage) ?: return@LaunchedEffect
+        if (next === shown) return@LaunchedEffect
+        under = shown
+        fade.snapTo(0f)
+        shown = next
+        lastBacking = next
+        fade.animateTo(1f, tween(450))
+        under = null
     }
-    val strength by animateFloatAsState(dim, tween(400), label = "dim")
-    Box(Modifier.fillMaxSize().background(base)) {
-        Crossfade(ready, Modifier.fillMaxSize().graphicsLayer { alpha = strength }, tween(500), label = "backdrop") { shown ->
-            if (shown == null) return@Crossfade
-            Box(Modifier.fillMaxSize()) {
-                Box(Modifier.align(Alignment.TopEnd).then(if (shown.second) Modifier.fillMaxSize() else Modifier.fillMaxWidth(0.7f).height(380.dp))) {
-                    AsyncImage(remember(shown) { picture(shown) }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    if (!shown.second) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to base, 0.55f to base.copy(alpha = 0f))).background(Brush.verticalGradient(0.4f to base.copy(alpha = 0f), 1f to base)))
-                }
-            }
-        }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to base.copy(alpha = 0.85f), 0.35f to base.copy(alpha = 0.5f), 0.75f to base.copy(alpha = 0f))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.3f to Color.Transparent)).background(Brush.verticalGradient(0.3f to base.copy(alpha = 0f), 0.95f to base)))
-    }
+    val strength = animateFloatAsState(dim, tween(300), label = "dim")
+    Box(Modifier.fillMaxSize().drawBehind {
+        val whole = IntSize(size.width.toInt(), size.height.toInt())
+        val top = shown ?: return@drawBehind
+        if (strength.value < 1f) drawRect(top.ground)
+        under?.let { drawImage(it.picture, dstSize = whole, alpha = strength.value) }
+        drawImage(top.picture, dstSize = whole, alpha = strength.value * fade.value)
+    })
 }
 
 /** A blur of a poster, behind a page of many. */
 // Lint misses the assignment below.
 @SuppressLint("ProduceStateDoesNotAssignValue")
 @Composable
-fun Ground(poster: String?) {
+fun Ground(poster: String?, shade: Float = 0.68f) {
     val context = LocalContext.current
     val blur by produceState<ImageBitmap?>(null, poster) {
-        // Android before 12 has no blur: down to a few pixels and up again looks the same.
-        value = small(context, poster)?.let { Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(it, 6, 9, true), 48, 72, true).asImageBitmap() }
+        value = small(context, poster)?.let { blurred(it).asImageBitmap() }
     }
     Crossfade(blur, Modifier.fillMaxSize(), tween(500), label = "ground") {
-        if (it != null) Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = ColorFilter.tint(Color.Black.copy(alpha = 0.68f), BlendMode.SrcAtop))
+        if (it != null) Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = ColorFilter.tint(Color.Black.copy(alpha = shade), BlendMode.SrcAtop))
     }
 }
 
@@ -237,44 +236,45 @@ fun Modifier.startsFocused(yes: Boolean = true): Modifier = composed {
 class MenuItem(val label: String, val icon: Painter, val chosen: Boolean, val busy: Boolean, val choose: () -> Unit)
 
 /**
- * The TV's menu: icons on the left, and their names once the remote goes there. Back leads to it, and
- * from it to Home, then out. Rows going sideways fade out before they reach it.
+ * The TV's menu: icons floating on the left, and their names once the remote goes there. Left leads to it
+ * from any row, as does Back, and from it Back goes to Home, then out.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun SideMenu(items: List<MenuItem>, last: MutableState<FocusRequester?>, rows: Boolean, home: (() -> Unit)?) {
+fun SideMenu(items: List<MenuItem>, last: MutableState<FocusRequester?>, home: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
     val current = remember { FocusRequester() }
-    val shown by animateFloatAsState(if (open) 1f else 0f, tween(220), label = "menu")
-    val width by animateDpAsState(if (open) 196.dp else 48.dp, tween(220), label = "menu width")
+    val width by animateDpAsState(if (open) 176.dp else 44.dp, tween(180), label = "menu")
     BackHandler(enabled = !open) { runCatching { current.requestFocus() } }
     BackHandler(enabled = open && home != null) { home?.invoke() }
     fun close(): Boolean = last.value?.let { runCatching { it.requestFocus() }.isSuccess } == true
 
-    Box(Modifier.fillMaxHeight()) {
-        if (rows) Box(Modifier.fillMaxHeight().width(tvTabEdges.start - 8.dp).background(Brush.horizontalGradient(0.72f to Color.Black, 1f to Color.Transparent)))
-        Box(Modifier.fillMaxHeight().width(420.dp).graphicsLayer { alpha = shown }.background(Brush.horizontalGradient(0f to Color.Black, 0.5f to Color.Black.copy(alpha = 0.92f), 1f to Color.Transparent)))
+    Box(Modifier.fillMaxHeight().padding(start = 20.dp), Alignment.CenterStart) {
         Column(
-            Modifier.fillMaxHeight().padding(start = 20.dp)
+            Modifier
                 .onFocusChanged { open = it.hasFocus }
                 .onPreviewKeyEvent { it.key == Key.DirectionRight && it.type == KeyEventType.KeyDown && close() }
-                .focusProperties { enter = { current } }
-                .focusGroup(),
-            Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                .focusProperties {
+                    enter = { current }
+                    exit = { if (it == FocusDirection.Up || it == FocusDirection.Down) FocusRequester.Cancel else FocusRequester.Default }
+                }
+                .focusGroup()
+                .background(Color(0xFF1C1C1E).copy(alpha = if (open) 1f else 0.6f), RoundedCornerShape(28.dp)).padding(6.dp),
+            Arrangement.spacedBy(6.dp),
         ) {
             for (item in items) {
                 TvSurface(
                     { if (item.chosen) close() else item.choose() },
                     (if (item.chosen) Modifier.focusRequester(current) else Modifier).width(width),
-                    Color.White.copy(alpha = if (item.chosen) 0.16f else 0f), CircleShape,
-                    ink = if (item.chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, grow = 1f,
+                    Color.White.copy(alpha = if (item.chosen) 0.18f else 0f), CircleShape,
+                    ink = Color.White.copy(alpha = if (item.chosen) 1f else 0.7f), grow = 1f,
                 ) {
-                    Row(Modifier.height(48.dp).padding(start = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    Row(Modifier.height(44.dp).padding(start = 11.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                         Box {
-                            Icon(item.icon, if (open) null else item.label, Modifier.size(24.dp))
-                            if (item.busy) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(LocalContentColor.current, CircleShape))
+                            Icon(item.icon, if (open) null else item.label, Modifier.size(22.dp))
+                            if (item.busy) Box(Modifier.align(Alignment.TopEnd).size(7.dp).background(LocalContentColor.current, CircleShape))
                         }
-                        if (open) Text(item.label, Modifier.graphicsLayer { alpha = shown }, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
+                        if (open) Text(item.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                     }
                 }
             }

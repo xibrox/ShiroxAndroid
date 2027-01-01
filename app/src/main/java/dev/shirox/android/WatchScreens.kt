@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +32,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -64,6 +62,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -118,16 +117,7 @@ fun ModuleSearch(kind: ModuleKind, start: String, open: (Screen) -> Unit, sure: 
     var query by rememberSaveable { mutableStateOf(start) }
 
     Column {
-        Row(Modifier.horizontalScroll(rememberScrollState()).edges(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            modules.forEach { m ->
-                FilterChip(
-                    selected = m.id == module.id,
-                    onClick = { moduleId = m.id },
-                    label = { Text(m.manifest.sourceName) },
-                    modifier = Modifier,
-                )
-            }
-        }
+        ChipRow(modules.map { it.id }, module.id, { id -> modules.first { it.id == id }.manifest.sourceName }, Modifier.edges()) { moduleId = it }
         // Searched already: a remote starts on what was found.
         SearchField(text, { text = it }, when (kind) { ModuleKind.MANGA -> R.string.search_placeholder_manga; ModuleKind.ANIME -> R.string.search_placeholder; ModuleKind.TITLES -> R.string.search_placeholder_titles; ModuleKind.LIVE -> R.string.search_placeholder_live }, first = start.isEmpty()) { query = text.trim() }
         if (query.isEmpty()) return@Column
@@ -327,11 +317,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     // The one under way, until another is chosen.
     val season = chosenSeason ?: remember(all) { all.getOrNull(current(all))?.let { at -> seasons.indexOfFirst { at in it } } ?: 0 }
     val seasonChips = @Composable {
-        if (seasons.size > 1) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                seasons.indices.forEach { i -> FilterChip(i == season, { chosenSeason = i }, { Text(stringResource(R.string.episodes_season, i + 1)) }, Modifier) }
-            }
-        }
+        if (seasons.size > 1) ChipRow(seasons.indices.toList(), season, { stringResource(R.string.episodes_season, it + 1) }) { chosenSeason = it }
     }
     val grid = @Composable { whole: List<EpisodeLink> ->
         val list = seasons.getOrNull(season) ?: whole
@@ -395,7 +381,7 @@ fun EpisodesScreen(moduleId: String, href: String, show: ShowInfo, resume: Watch
     }
     if (tv) {
         val spot = show.artwork()
-        Backdrop(spot, 0.3f, artworkTint(show.image).ink)
+        Backdrop(spot, 0.3f)
         // The show stays in sight on the left while its episodes scroll.
         Row {
             Column(Modifier.width(300.dp).fillMaxHeight().padding(start = LocalEdges.current.start, end = 24.dp, top = 40.dp), Arrangement.spacedBy(16.dp)) {
@@ -455,9 +441,12 @@ private fun EpisodeCard(
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) 1.05f else 1f, tween(160), label = "episode")
+    val scale = animateFloatAsState(if (focused) 1.05f else 1f, tween(160), label = "episode")
     Column {
-        Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(source, null, onClick = click).scale(scale).clip(tileShape).then(if (focused) Modifier.border(3.dp, Color.White, tileShape) else Modifier)) {
+        Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(source, null, onClick = click).graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+        }.clip(tileShape).then(if (focused) Modifier.border(3.dp, Color.White, tileShape) else Modifier)) {
             // An episode still to come may have the address of a picture that isn't there yet.
             var gone by remember(info) { mutableStateOf(false) }
             Cover(info?.image?.takeIf { !gone } ?: stand, null, Modifier.fillMaxSize().alpha(if (watched) 0.45f else 1f)) { gone = true }

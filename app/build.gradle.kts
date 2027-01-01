@@ -49,8 +49,9 @@ android {
 
     buildTypes {
         release {
-            // R8 would strip the JNA classes the generated bindings load by reflection.
-            isMinifyEnabled = false
+            // Optimised code is most of what makes a weak TV's pages smooth. The rules keep what is found by name.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
     }

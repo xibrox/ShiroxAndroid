@@ -1,17 +1,12 @@
 package dev.shirox.android
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,11 +46,8 @@ fun SearchScreen(open: (Screen) -> Unit) {
     var ground by rememberSaveable { mutableStateOf<String?>(null) }
     if (tv) Ground(ground)
     Column(Modifier.systemBarsPadding()) {
-        // The menu next to it says where this is.
-        if (tv) Spacer(Modifier.height(36.dp)) else TopBar(stringResource(R.string.search_title), back = false)
-        Row(Modifier.horizontalScroll(rememberScrollState()).edges(), Arrangement.spacedBy(8.dp)) {
-            for (each in Kind.entries) if (each != Kind.LIVE || live) FilterChip(each == kind, { kind = each }, { Text(stringResource(each.label)) }, Modifier)
-        }
+        TopBar(stringResource(R.string.search_title), back = false)
+        ChipRow(Kind.entries.filter { it != Kind.LIVE || live }, kind, { stringResource(it.label) }, Modifier.edges()) { kind = it }
         // Those have a catalogue; manga and channels are searched on the modules they come from.
         if (kind == Kind.MANGA || kind == Kind.LIVE) {
             Spacer(Modifier.height(10.dp))

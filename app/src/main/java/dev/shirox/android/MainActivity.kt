@@ -13,6 +13,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Animatable
@@ -258,6 +260,7 @@ fun ShiroxApp(goOn: String? = null, went: () -> Unit = {}) {
     // As on the iPhone, only the player and the reader turn with the phone. Tablets and TVs do as they like.
     val tv = isTv()
     val activity = LocalContext.current as Activity
+    val weak = isWeak(activity)
     val upright = !tv && LocalConfiguration.current.smallestScreenWidthDp < 600 && !top().full
     LaunchedEffect(upright) {
         activity.requestedOrientation = if (upright) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -318,7 +321,7 @@ fun ShiroxApp(goOn: String? = null, went: () -> Unit = {}) {
             }
             Box(Modifier.enter()) {
                 SharedTransitionLayout {
-                    AnimatedContent(entry, transitionSpec = { change(tv) }, contentKey = { it.key }, label = "screen") { shown ->
+                    AnimatedContent(entry, transitionSpec = { change(tv, weak) }, contentKey = { it.key }, label = "screen") { shown ->
                         CompositionLocalProvider(LocalShared provides this@SharedTransitionLayout.takeIf { !tv }, LocalScreenVisibility provides this) {
                             Box(Modifier.fillMaxSize().padding(bottom = if (shown.isTab && !tv) barHeight else 0.dp)) { Show(shown) }
                         }
@@ -327,7 +330,7 @@ fun ShiroxApp(goOn: String? = null, went: () -> Unit = {}) {
                 if (tv && entry.isTab) {
                     SideMenu(
                         tabs(tv = true).map { tab -> MenuItem(stringResource(tab.label), tab.icon(), tab.screen == entry.screen, tab == Tab.DOWNLOADS && Downloads.busy()) { choose(tab) } },
-                        last, rows = entry.screen == Screen.Home || entry.screen is Screen.Titles, home = { choose(Tab.HOME) }.takeIf { entry.screen != Screen.Home },
+                        last, home = { choose(Tab.HOME) }.takeIf { entry.screen != Screen.Home },
                     )
                 }
                 if (!tv) {
@@ -349,7 +352,10 @@ private fun Modifier.enter(): Modifier = composed {
 }
 
 /** Tabs fade, going further in slides one way and coming back the other, and a flying poster leads by itself. */
-private fun AnimatedContentTransitionScope<Entry>.change(tv: Boolean): ContentTransform {
+private fun AnimatedContentTransitionScope<Entry>.change(tv: Boolean, weak: Boolean): ContentTransform {
+    // A TV's artwork goes over from one page to the next by itself. Two whole screens fading into each other
+    // is the heaviest thing there is to draw.
+    if (tv || weak) return EnterTransition.None togetherWith ExitTransition.None
     val from = initialState
     val to = targetState
     // The details page, being opened or left.
@@ -360,7 +366,7 @@ private fun AnimatedContentTransitionScope<Entry>.change(tv: Boolean): ContentTr
     }
     val fade = fadeIn(tween(220, 60)) togetherWith fadeOut(tween(120))
     return when {
-        tv || from.isTab && to.isTab -> fade
+        from.isTab && to.isTab -> fade
         poster -> fadeIn(tween(300)) togetherWith fadeOut(tween(300))
         to.index > from.index -> fadeIn(tween(260)) + slideInHorizontally(tween(320)) { it / 6 } togetherWith fadeOut(tween(200)) + slideOutHorizontally(tween(320)) { -it / 12 }
         to.index < from.index -> fadeIn(tween(260)) + slideInHorizontally(tween(320)) { -it / 12 } togetherWith fadeOut(tween(200)) + slideOutHorizontally(tween(320)) { it / 6 }

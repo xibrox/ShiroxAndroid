@@ -2,6 +2,9 @@
 
 package dev.shirox.android
 
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -15,6 +18,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -43,6 +47,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 // Every animation goes through Compose's clock, so Android's "Remove animations" setting turns them all off.
@@ -93,10 +98,19 @@ fun Modifier.focusRing(shape: Shape = CircleShape): Modifier = composed {
     press().onFocusChanged { focused = it.hasFocus }.border(2.dp, color, shape)
 }
 
+private var weak: Boolean? = null
+
+/** Little memory goes with a slow chip. What isn't needed to follow what happens doesn't move there. */
+fun isWeak(context: Context): Boolean = weak ?: run {
+    val manager = context.getSystemService(ActivityManager::class.java)
+    val memory = ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem
+    (manager.isLowRamDevice || memory < 3_500_000_000 || Build.SUPPORTED_64_BIT_ABIS.isEmpty()).also { weak = it }
+}
+
 /** Fades and rises into place, one after another by [index], the first time it's shown. */
 fun Modifier.appear(index: Int = 0): Modifier = composed {
     // A TV's chip drops frames over a dozen of these at once, and the screen itself already fades in.
-    if (isTv()) return@composed this
+    if (isTv() || isWeak(LocalContext.current)) return@composed this
     var shown by rememberSaveable { mutableStateOf(false) }
     // What is scrolled to comes without a wait.
     val wait = if (index < 12) index * 30 else 0
@@ -110,6 +124,7 @@ fun Modifier.appear(index: Int = 0): Modifier = composed {
 
 /** The moving glint of something that is still loading. */
 fun Modifier.shimmer(): Modifier = composed {
+    if (isWeak(LocalContext.current)) return@composed background(MaterialTheme.colorScheme.surfaceContainer)
     val at = rememberInfiniteTransition(label = "shimmer").animateFloat(-1f, 2f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "shimmer")
     val base = MaterialTheme.colorScheme.surfaceContainer
     drawBehind {

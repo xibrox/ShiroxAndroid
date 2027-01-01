@@ -1,0 +1,4 @@
+HSPLdev/shirox/android/**;->**(**)**
+Ldev/shirox/android/**;
+HSPLdev/shirox/core/**;->**(**)**
+HSPLcoil3/**;->**(**)**

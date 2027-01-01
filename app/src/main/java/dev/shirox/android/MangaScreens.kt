@@ -2,11 +2,13 @@ package dev.shirox.android
 
 import android.text.Html
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -34,7 +36,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
@@ -105,6 +106,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
     }
 
     val tv = isTv()
+    val told = if (tv) load("mangaSpot:$moduleId${manga.href}") { mangaSpot(moduleId, manga) }.value else null
     val body = @Composable {
         LoadView(chapters, { TileBones() }) { list ->
             if (list.isEmpty()) {
@@ -137,7 +139,7 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
             val text = remember(details) { details?.let { Html.fromHtml(it.description.replace("\n", "<br>"), Html.FROM_HTML_MODE_COMPACT).toString().trim() }.orEmpty() }
             val tags = @Composable {
                 if (!details?.tags.isNullOrEmpty()) {
-                    Text(details!!.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(details!!.tags.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             // A TV shows the manga on the left while the chapters scroll, from the one to go on with.
@@ -186,27 +188,22 @@ fun MangaScreen(moduleId: String, manga: SearchItem, resume: Boolean, open: (Scr
                     Modifier.width(380.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = LocalEdges.current.start, end = 28.dp, top = 40.dp, bottom = 40.dp),
                     Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
-                        Cover(manga.image.ifEmpty { null }, null, Modifier.width(110.dp).aspectRatio(2f / 3f).clip(posterShape))
-                        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                            Text(manga.title, style = MaterialTheme.typography.titleLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${module.manifest.sourceName}  ·  ${pluralStringResource(R.plurals.manga_chapters, list.size, list.size)}",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                    tags()
+                    Cover(manga.image.ifEmpty { null }, null, Modifier.width(116.dp).aspectRatio(2f / 3f).clip(posterShape))
+                    TitleMark(manga.title, (told as? Load.Ready)?.value?.logo, MaterialTheme.typography.headlineMedium, height = 72.dp, width = 260.dp, lines = 3)
+                    FactsLine(null, listOf(module.manifest.sourceName, pluralStringResource(R.plurals.manga_chapters, list.size, list.size)), manga.image)
                     buttons()
                     if (text.isNotEmpty()) TvSynopsis(manga.title, text)
-                    DownloadChip(downloading) { downloading = it }
+                    tags()
+                    // The word lines up with the rest, not its button's edge.
+                    Box(Modifier.offset(x = (-16).dp)) { DownloadChip(downloading) { downloading = it } }
                 }
                 grid(Modifier.weight(1f))
             }
         }
     }
     if (tv) {
-        Backdrop(Spot(manga.href, manga.title, poster = manga.image.ifEmpty { null }), 0.35f)
+        val spot = (told as? Load.Ready)?.value
+        if (told !is Load.Loading) Backdrop(spot ?: Spot(manga.href, manga.title, poster = manga.image.ifEmpty { null }), if (spot?.picture != null) 0.3f else 0.6f)
         // Its own title comes with the chapters; until then the page still says what it is.
         if ((chapters as? Load.Ready)?.value.isNullOrEmpty()) Column { TopBar(manga.title); body() } else body()
     } else {

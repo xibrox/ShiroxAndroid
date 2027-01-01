@@ -3,8 +3,9 @@ package dev.shirox.android
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -16,20 +17,28 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -46,16 +55,17 @@ fun TvSurface(onClick: () -> Unit, modifier: Modifier, rest: Color, shape: Shape
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsPressedAsState()
-    val color by animateColorAsState(if (focused) lit else rest, tween(140), label = "surface")
-    val on by animateColorAsState(if (!focused) ink else if (lit == Color.White) Color.Black else Color.White, tween(140), label = "ink")
-    val scale by animateFloatAsState(if (pressed) 0.97f else if (focused) grow else 1f, tween(140), label = "grow")
+    // Read only while drawing, so what is inside isn't built anew for every frame.
+    val color = animateColorAsState(if (focused) lit else rest, tween(140), label = "surface")
+    val on = if (!focused) ink else if (lit == Color.White) Color.Black else Color.White
+    val scale = animateFloatAsState(if (pressed) 0.97f else if (focused) grow else 1f, tween(140), label = "grow")
     // Only what is inside grows, so a list has no moving edges to follow.
     Box(
         modifier.clickable(source, indication = null, enabled = enabled, onClick = onClick).graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            scaleX = scale.value
+            scaleY = scale.value
             alpha = if (enabled) 1f else 0.5f
-        }.background(color, shape),
+        }.drawBehind { if (color.value.alpha > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), color.value) },
         propagateMinConstraints = true,
     ) { CompositionLocalProvider(LocalContentColor provides on, content = content) }
 }
@@ -112,5 +122,16 @@ fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> 
                 label()
             }
         }
+    }
+}
+
+/** Choices beside each other. A remote comes to the one chosen, not to whichever is nearest. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun <T> ChipRow(all: List<T>, chosen: T, name: @Composable (T) -> String, modifier: Modifier = Modifier, choose: (T) -> Unit) {
+    val current = remember { FocusRequester() }
+    val enter = if (chosen in all) Modifier.focusProperties { enter = { current } } else Modifier
+    Row(enter.focusGroup().horizontalScroll(rememberScrollState()).then(modifier), Arrangement.spacedBy(8.dp)) {
+        all.forEach { each -> FilterChip(each == chosen, { choose(each) }, { Text(name(each)) }, if (each == chosen) Modifier.focusRequester(current) else Modifier) }
     }
 }

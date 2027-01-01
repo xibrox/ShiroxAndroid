@@ -1,17 +1,12 @@
 package dev.shirox.android
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -20,7 +15,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.shirox.core.ListEntry
 import dev.shirox.core.ListStatus
 
@@ -69,16 +63,7 @@ private fun Entries(entries: List<ListEntry>, manga: Boolean, chosen: ListStatus
     }
     val status = chosen.takeIf { it in statuses } ?: statuses.first()
     Column {
-        Row(Modifier.horizontalScroll(rememberScrollState()).edges(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            statuses.forEach { s ->
-                FilterChip(
-                    selected = s == status,
-                    onClick = { choose(s) },
-                    label = { Text(stringResource(R.string.library_count, stringResource(statusName(s, manga)), entries.count { it.status == s })) },
-                    modifier = Modifier,
-                )
-            }
-        }
+        ChipRow(statuses, status, { s -> stringResource(R.string.library_count, stringResource(statusName(s, manga)), entries.count { it.status == s }) }, Modifier.edges()) { choose(it) }
         Crossfade(status, label = "status") { shown ->
             // Each list and status scrolls on its own, so switching starts at the top.
             val grid = key(manga, shown) { rememberLazyGridState() }

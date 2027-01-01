@@ -1,7 +1,5 @@
 package dev.shirox.android
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -15,7 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -48,7 +46,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -59,6 +56,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -74,9 +72,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Where the rows start: under the featured show, and once the remote is on them. */
-private val rowsUnderHero = 424.dp
-private val rowsUp = 208.dp
+/** Where what is told about a show starts and how tall it is, and the row under it. */
+private val toldTop = 60.dp
+private val toldHeight = 220.dp
+private val rowsTop = 286.dp
 
 /** Home on a TV: what's trending over its artwork, and rows of posters below it. */
 @Composable
@@ -118,19 +117,18 @@ fun TvTitles(kind: TitleKind, open: (Screen) -> Unit) {
 }
 
 @Composable
-private fun TvBones() = Column(Modifier.fillMaxSize(), Arrangement.Bottom) {
-    Column(Modifier.edges().padding(bottom = 24.dp), Arrangement.spacedBy(14.dp)) {
-        Bone(Modifier.width(320.dp).height(72.dp))
-        Bone(Modifier.width(120.dp).height(42.dp), CircleShape)
+private fun TvBones() = Column(Modifier.fillMaxSize().padding(top = toldTop + 40.dp)) {
+    Column(Modifier.edges().height(rowsTop - toldTop - 40.dp), Arrangement.spacedBy(14.dp)) {
+        Bone(Modifier.width(260.dp).height(56.dp))
         Bone(Modifier.width(480.dp).height(14.dp))
         Bone(Modifier.width(420.dp).height(14.dp))
     }
-    Box(Modifier.height(116.dp).clip(posterShape)) { RowBones() }
+    RowBones()
 }
 
 /**
- * A page of the iPad's kind: one show over the whole screen, its rows looking in from below. Down brings
- * them up, and the page then tells about the poster the remote is on.
+ * A stage: a show with its artwork above, one row of others below. Nothing on it moves from its place.
+ * With the remote on the button it's what is featured, and further down whatever the remote is on.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -140,67 +138,69 @@ private fun TvShelves(featured: List<Spot>, open: (Screen) -> Unit, rows: LazyLi
     val browsing = inRows || featured.isEmpty()
     var focused by remember { mutableStateOf<Spot?>(null) }
     val spot = settled(if (browsing) focused else featured[at % featured.size])
+    val context = LocalContext.current
     // The next one's artwork is there before it's asked for.
     LaunchedEffect(at, featured.size) {
         val next = featured.getOrNull((at + 1) % featured.size.coerceAtLeast(1)) ?: return@LaunchedEffect
-        withContext(Dispatchers.IO) { runCatching { next.more?.invoke() } }
+        val known = withContext(Dispatchers.IO) { runCatching { next.more?.invoke() }.getOrNull() } ?: next
+        backing(context, known, stage = true)
     }
     val list = rememberLazyListState()
     val hero = remember { FocusRequester() }
     val pinned = with(LocalDensity.current) { Pinned(tvHeading.toPx()) }
-    val lift by animateDpAsState(if (browsing) 0.dp else rowsUnderHero - rowsUp, tween(420, easing = FastOutSlowInEasing), label = "rows")
-    val away by animateFloatAsState(if (browsing) 0f else 1f, tween(260), label = "hero")
 
     Box(Modifier.fillMaxSize()) {
-        Backdrop(spot, if (browsing) 0.6f else 1f)
-        if (browsing) Told(spot)
-        if (featured.isNotEmpty()) {
-            Hero(
-                spot.takeIf { !browsing }, at % featured.size, featured.size, Modifier.graphicsLayer { alpha = away }.focusRequester(hero).onFocusChanged { if (it.hasFocus) inRows = false },
-                turn = { at = Math.floorMod(at + it, featured.size) },
-            ) { featured[at % featured.size].open?.let(open) }
+        Backdrop(spot, stage = true)
+        Box(Modifier.edges().padding(top = toldTop).height(toldHeight)) {
+            // Where the button is there's more to read once the remote has left it.
+            Told(spot, if (browsing) 4 else 2)
+            if (featured.isNotEmpty()) {
+                FeaturedButton(
+                    at % featured.size, featured.size, !browsing, Modifier.align(Alignment.BottomStart).focusRequester(hero).onFocusChanged { if (it.hasFocus) inRows = false },
+                    turn = { at = Math.floorMod(at + it, featured.size) },
+                ) { featured[at % featured.size].open?.let(open) }
+            }
         }
-        CompositionLocalProvider(LocalSpot provides { focused = it }, LocalBringIntoViewSpec provides pinned) {
+        CompositionLocalProvider(LocalSpot provides { focused = it }, LocalBareRows provides true, LocalBringIntoViewSpec provides pinned) {
             LazyColumn(
-                Modifier.padding(top = rowsUp).fillMaxSize().graphicsLayer { translationY = lift.toPx() }
+                Modifier.padding(top = rowsTop).fillMaxSize()
                     .onFocusChanged { if (it.hasFocus) inRows = true }
-                    // The featured show is behind the rows by now, where a remote wouldn't find it.
                     .onPreviewKeyEvent {
                         val top = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
                         it.key == Key.DirectionUp && it.type == KeyEventType.KeyDown && top && featured.isNotEmpty() && runCatching { hero.requestFocus() }.isSuccess
                     },
                 // Room below the last row for it to come up to where the others are.
-                list, contentPadding = PaddingValues(bottom = 60.dp), content = rows,
+                list, contentPadding = PaddingValues(bottom = 80.dp), content = rows,
             )
         }
     }
 }
 
-/** What the poster under the remote is, above the rows. */
+/** A show's logo, facts and story, each in its place whatever the others are like. */
 @Composable
-private fun Told(spot: Spot?) = SpotFade(spot, Modifier.edges().padding(top = 26.dp).height(172.dp), Alignment.BottomStart) {
-    Column(Modifier.fillMaxSize(), Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
-        TitleMark(it.title, it.logo, MaterialTheme.typography.headlineLarge, Modifier.widthIn(max = 760.dp), 72.dp, 300.dp, 1)
-        SpotLine(it, genres = true)
+private fun Told(spot: Spot?, lines: Int) = SpotFade(spot, Modifier.height(toldHeight), Alignment.TopStart) {
+    Column(Modifier.fillMaxHeight()) {
+        Box(Modifier.height(84.dp), Alignment.BottomStart) {
+            TitleMark(it.title, it.logo, titleStyle(it.title), Modifier.widthIn(max = 520.dp), 84.dp, 320.dp, 2)
+        }
+        Box(Modifier.padding(top = 12.dp).height(20.dp), Alignment.CenterStart) { SpotLine(it, genres = true) }
         it.text?.let { text ->
-            Text(text, Modifier.widthIn(max = 560.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                text, Modifier.padding(top = 8.dp).widthIn(max = 500.dp), style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+                color = Color.White.copy(alpha = 0.75f), maxLines = lines, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
+/** One button for all that is featured, so the remote stays where it is. Sideways turns the page. */
 @Composable
-private fun Hero(spot: Spot?, at: Int, count: Int, modifier: Modifier, turn: (Int) -> Unit, watch: () -> Unit) {
-    Column(Modifier.edges().height(rowsUnderHero - 8.dp), Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
-        SpotFade(spot, Modifier, Alignment.BottomStart) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TitleMark(it.title, it.logo, MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold), Modifier.widthIn(max = 640.dp))
-                SpotLine(it, genres = true)
-            }
-        }
-        // One button for all of them, so the remote stays where it is. Sideways turns the page.
+private fun FeaturedButton(at: Int, count: Int, shown: Boolean, modifier: Modifier, turn: (Int) -> Unit, watch: () -> Unit) {
+    // Off the page rather than gone, so the remote can come back to it.
+    Row(modifier.graphicsLayer { alpha = if (shown) 1f else 0f }, Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
         Button(
             watch,
-            modifier.remembersFocus("hero", first = true).onPreviewKeyEvent {
+            Modifier.remembersFocus("hero", first = true).onPreviewKeyEvent {
                 val step = when (it.key) {
                     Key.DirectionRight -> 1
                     // At the first one Left goes on to the menu.
@@ -214,18 +214,9 @@ private fun Hero(spot: Spot?, at: Int, count: Int, modifier: Modifier, turn: (In
             Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp))
             Text(stringResource(R.string.detail_watch), Modifier.padding(start = 6.dp))
         }
-        SpotFade(spot, Modifier, Alignment.TopStart) {
-            Text(
-                it.text.orEmpty(), Modifier.widthIn(max = 560.dp), style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
-                color = Color.White.copy(alpha = 0.75f), minLines = 3, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            )
-        }
         if (count > 1) {
-            Row(Modifier.padding(top = 4.dp).graphicsLayer { alpha = if (spot == null) 0f else 1f }.clearAndSetSemantics {}, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                repeat(count) { i ->
-                    val width by animateDpAsState(if (i == at) 18.dp else 5.dp, label = "dot")
-                    Box(Modifier.width(width).height(5.dp).background(Color.White.copy(alpha = if (i == at) 1f else 0.4f), CircleShape))
-                }
+            Row(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                repeat(count) { i -> Box(Modifier.width(if (i == at) 18.dp else 5.dp).height(5.dp).background(Color.White.copy(alpha = if (i == at) 1f else 0.4f), CircleShape)) }
             }
         }
     }
@@ -241,15 +232,15 @@ fun TvPage(spot: Spot, body: @Composable ColumnScope.() -> Unit, below: (@Compos
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     var down by remember { mutableStateOf(false) }
-    val top by animateFloatAsState(if (down) 0f else 1f, tween(260), label = "top")
+    val top = animateFloatAsState(if (down) 0f else 1f, tween(260), label = "top")
     Box(Modifier.fillMaxSize()) {
-        Backdrop(spot, if (down) 0.6f else 1f, artworkTint(spot.poster).ink)
+        Backdrop(spot, if (down) 0.6f else 1f)
         // What the page is about stays in sight above its rows, as on Home.
-        if (down) Told(spot)
+        if (down) Box(Modifier.edges().padding(top = 28.dp)) { Told(spot, 3) }
         CompositionLocalProvider(LocalBringIntoViewSpec provides Still) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Column(
-                    Modifier.edges().heightIn(min = if (below == null) 500.dp else 456.dp).widthIn(max = 640.dp).padding(top = 48.dp, bottom = 16.dp).graphicsLayer { alpha = top }.onFocusChanged {
+                    Modifier.edges().heightIn(min = if (below == null) 500.dp else 456.dp).widthIn(max = 640.dp).padding(top = 48.dp, bottom = 16.dp).graphicsLayer { alpha = top.value }.onFocusChanged {
                         if (it.hasFocus) {
                             down = false
                             scope.launch { scroll.animateScrollTo(0, tween(380)) }
@@ -257,7 +248,7 @@ fun TvPage(spot: Spot, body: @Composable ColumnScope.() -> Unit, below: (@Compos
                     },
                     Arrangement.spacedBy(14.dp, Alignment.Bottom),
                 ) {
-                    TitleMark(spot.title, spot.logo, MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold), height = 120.dp, width = 440.dp, lines = 3)
+                    TitleMark(spot.title, spot.logo, titleStyle(spot.title), height = 120.dp, width = 440.dp, lines = 3)
                     body()
                 }
                 if (below != null) {
@@ -299,7 +290,7 @@ fun TvDetail(screen: Screen.Detail, state: Load<Media>, open: (Screen) -> Unit) 
 }
 
 /** Asked for again next time, instead of remembering that there was none. */
-private class NoArtwork : Exception()
+class NoArtwork : Exception()
 
 /** A few lines, and all of it in a panel when chosen. */
 @Composable
@@ -335,3 +326,8 @@ internal fun TvSynopsis(title: String, text: String) {
         }
     }
 }
+
+/** Smaller for a long title, which would push the page down. */
+@Composable
+private fun titleStyle(title: String) = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp)
+    .let { if (title.length > 36) it.copy(fontSize = 28.sp, lineHeight = 34.sp) else it }

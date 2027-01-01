@@ -40,9 +40,11 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.shirox.core.AnimeArtwork
 import dev.shirox.core.Media
+import dev.shirox.core.SearchItem
 import dev.shirox.core.Title
 import dev.shirox.core.WatchProgress
 import dev.shirox.core.anilistPlainDescription
+import dev.shirox.core.anilistSameTitle
 import dev.shirox.core.animeArtwork
 import dev.shirox.core.titleDetails
 import kotlinx.coroutines.CancellationException
@@ -113,6 +115,26 @@ fun WatchProgress.spot(note: String?): Spot {
     })
 }
 
+/** A picture of the episode under way, else the show's wide artwork, blocking. */
+fun WatchProgress.still(): String? {
+    val episode = if (isMovie || isExtra) null else episodesOf(titleId, anilistId).firstOrNull { it.season == (season ?: 1) && it.number == episodeNumber }
+    return episode?.image ?: titleId?.let { id -> Core.cachedNow("title:$id") { titleDetails(titleKind(), id) }.background } ?: anilistId?.let { artworkOf(it)?.background }
+}
+
+/**
+ * A module's manga as AniList tells about it, in the artwork of its anime where there is one, blocking. It's
+ * only looked up by its very title and not saved as a link, which would start to track it.
+ */
+fun mangaSpot(moduleId: String, manga: SearchItem, note: String? = null): Spot {
+    val bare = Spot(moduleId + manga.href, manga.title, note, poster = manga.image.ifEmpty { null })
+    val id = Core.library.mangaLink(moduleId, manga.href).let { link ->
+        if (link != null) link.anilistId else Core.cachedNow("mangaNamed:${manga.title}") { listOfNotNull(anilistSameTitle(manga.title, Core.anilist.searchManga(manga.title))?.id) }.firstOrNull()
+    } ?: return bare
+    val media = Core.cachedNow("detail:$id") { Core.anilist.detail(id) }
+    val art = media.relations.firstOrNull { it.relationType == "ADAPTATION" && it.mediaType == "ANIME" }?.let { artworkOf(it.id) }
+    return media.spot(manga.title, note).copy(key = bare.key, poster = bare.poster ?: media.coverLarge, picture = art?.background ?: media.bannerImage, logo = art?.logo, more = null)
+}
+
 private fun oneLine(text: String) = text.replace(Regex("\\s+"), " ")
 
 /** [wanted] with all there is to know, once the remote rests on it: not every poster it passes. */
@@ -144,14 +166,14 @@ fun settled(wanted: Spot?): Spot? {
 /** A show's name as its own logo, or written while there is none. */
 @Composable
 fun TitleMark(title: String, logo: String?, style: TextStyle, modifier: Modifier = Modifier, height: Dp = 104.dp, width: Dp = 400.dp, lines: Int = 2) {
-    var ready by remember(logo) { mutableStateOf(false) }
+    // Null until it has loaded. Some "logos" are a square cut out of the artwork; names are wide.
+    var fits by remember(logo) { mutableStateOf<Boolean?>(null) }
     Box(modifier, Alignment.BottomStart) {
-        if (!ready) Text(title, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
-        if (logo != null) {
+        if (fits != true) Text(title, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        if (logo != null && fits != false) {
             AsyncImage(
-                logo, title, Modifier.heightIn(max = height).widthIn(max = width).graphicsLayer { alpha = if (ready) 1f else 0f },
-                // Some "logos" are a square cut out of the artwork; names are wide.
-                onSuccess = { ready = it.result.image.width > it.result.image.height * 1.2f }, alignment = Alignment.BottomStart, contentScale = ContentScale.Fit,
+                logo, title, Modifier.heightIn(max = height).widthIn(max = width).graphicsLayer { alpha = if (fits == true) 1f else 0f },
+                onSuccess = { fits = it.result.image.width > it.result.image.height * 1.2f }, alignment = Alignment.BottomStart, contentScale = ContentScale.Fit,
             )
         }
     }

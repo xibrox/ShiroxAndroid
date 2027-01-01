@@ -9,6 +9,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,6 +75,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +96,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -208,7 +212,8 @@ fun <T : Any> load(key: String, keepTrying: Boolean = false, fetch: () -> T): St
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun <T> LoadView(state: Load<T>, loading: @Composable () -> Unit = { Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } }, content: @Composable (T) -> Unit) {
-    updateTransition(state, label = "load").Crossfade(contentKey = { it::class }) {
+    val still = isTv() || isWeak(LocalContext.current)
+    updateTransition(state, label = "load").Crossfade(animationSpec = if (still) snap() else tween(), contentKey = { it::class }) {
         when (it) {
             Load.Loading -> loading()
             is Load.Failed -> ErrorView(it.error, it.retry)
@@ -287,12 +292,15 @@ val tileShape = RoundedCornerShape(16.dp)
 @Composable
 fun Cover(url: String?, description: String?, modifier: Modifier = Modifier, missing: () -> Unit = {}) {
     val context = LocalContext.current
-    val image = remember(url) { ImageRequest.Builder(context).data(url).memoryCacheKey(url).placeholderMemoryCacheKey(url).crossfade(250).build() }
+    val image = remember(url) { ImageRequest.Builder(context).data(url).memoryCacheKey(url).placeholderMemoryCacheKey(url).crossfade(if (isWeak(context)) 0 else 250).build() }
     AsyncImage(image, description, modifier.background(MaterialTheme.colorScheme.surfaceContainer), onError = { missing() }, contentScale = ContentScale.Crop)
 }
 
+/** Rows of posters without a word under them, since the page tells about the one the remote is on. */
+val LocalBareRows = compositionLocalOf { false }
+
 /**
- * A poster. Cards are focusable, so the same grid works with touch and a TV remote; the focused
+ * A poster, or with [wide] a picture of an episode. Cards are focusable, so the same grid works with touch and a TV remote; the focused
  * one grows and gets a border so it's visible from the sofa. [hero] lets it fly to the next screen,
  * and names it for coming back with a remote.
  */
@@ -307,17 +315,19 @@ fun MediaCard(
     note: String? = null,
     progress: Float? = null,
     first: Boolean = false,
+    wide: Boolean = false,
     onFocus: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
 ) {
     val tv = isTv()
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.08f else 1f, tween(180), label = "focus")
+    // Read only while drawing: a card built anew for every frame is what makes a slow chip stutter.
+    val scale = animateFloatAsState(if (focused) 1.08f else 1f, tween(180), label = "focus")
     var heldKey by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     Column(modifier.press()) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+            Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f)
                 .shared(hero, posterShape)
                 // On a TV only the picture inside grows. Were it what has the focus, the lists would
                 // follow its changing edges and shift a little with every step.
@@ -356,7 +366,10 @@ fun MediaCard(
                     onClick = onClick,
                 ),
         ) {
-            Box(Modifier.fillMaxSize().scale(scale).clip(posterShape).then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, posterShape) else Modifier)) {
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }.clip(posterShape).then(if (focused) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, posterShape) else Modifier)) {
                 Cover(cover, title, Modifier.fillMaxSize())
                 if (progress != null) {
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
@@ -364,7 +377,8 @@ fun MediaCard(
                 }
             }
         }
-        Text(title, Modifier.padding(top = if (tv) 12.dp else 8.dp), if (tv && !focused) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified, style = MaterialTheme.typography.labelLarge, minLines = if (tv && note == null) 2 else 1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (LocalBareRows.current && !wide) return@Column
+        Text(title, Modifier.padding(top = if (tv) 12.dp else 8.dp), if (tv && !focused) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified, style = MaterialTheme.typography.labelLarge, minLines = if (tv && note == null && !wide) 2 else 1, maxLines = if (wide) 1 else 2, overflow = TextOverflow.Ellipsis)
         if (note != null) {
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
@@ -416,6 +430,8 @@ fun faint(): Color = LocalContentColor.current.copy(alpha = 0.65f)
 @Composable
 fun TopBar(title: String, back: Boolean = true, actions: @Composable RowScope.() -> Unit = {}) {
     val tv = isTv()
+    // The menu beside it says where this is.
+    if (tv && !back) return Spacer(Modifier.height(36.dp))
     Row(Modifier.fillMaxWidth().edges().padding(top = if (tv) 24.dp else 0.dp).heightIn(min = 64.dp).padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         if (back) BackButton()
         Text(title, Modifier.weight(1f), style = if (back && !tv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -524,7 +540,7 @@ fun TileBones() = LazyVerticalGrid(
 ) { items(18) { Bone(Modifier.fillMaxWidth().height(54.dp), tileShape) } }
 
 /** How tall a TV row's heading is; its posters are kept right below it. */
-val tvHeading = 46.dp
+val tvHeading = 36.dp
 
 @Composable
 fun RowHeading(text: String) {
@@ -532,24 +548,28 @@ fun RowHeading(text: String) {
     else Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp))
 }
 
+/** Room for the poster the remote is on to grow, before a TV's row ends at the menu. */
+private val rowInset = 14.dp
+
 /** A heading and posters going sideways. On a TV they move under the remote, which stays at the start. */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun PosterRow(heading: String, content: LazyListScope.() -> Unit) {
     val tv = isTv()
     val edges = LocalEdges.current
-    val pinned = with(LocalDensity.current) { Pinned(edges.start.toPx()) }
+    val pinned = with(LocalDensity.current) { Pinned(rowInset.toPx()) }
     // Past the last poster there is nothing, rather than whatever is up or down on the right.
     val ends = if (tv) Modifier.focusProperties { exit = { if (it == FocusDirection.Right) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup() else Modifier
     Column(Modifier.padding(vertical = if (tv) 0.dp else 6.dp).appear().then(ends)) {
         RowHeading(heading)
         CompositionLocalProvider(LocalBringIntoViewSpec provides if (tv) pinned else LocalBringIntoViewSpec.current) {
-            LazyRow(contentPadding = PaddingValues(start = edges.start, end = edges.end, bottom = if (tv) 14.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 12.dp), content = content)
+            // What has gone by ends before the menu, rather than passing under it.
+            LazyRow(if (tv) Modifier.padding(start = edges.start - rowInset) else Modifier, contentPadding = PaddingValues(start = if (tv) rowInset else edges.start, end = edges.end, bottom = if (tv) 18.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 12.dp), content = content)
         }
     }
 }
 
-val posterWidth = 124.dp
+val posterWidth @Composable get() = if (LocalBareRows.current) 112.dp else 124.dp
 
 /** [row] tells apart the same show in two rows. On a TV the remote starts on the [first] row. */
 @Composable

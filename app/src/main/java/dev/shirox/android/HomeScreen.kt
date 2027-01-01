@@ -213,16 +213,19 @@ fun ContinueRow(open: (Screen) -> Unit, first: Boolean = false) {
     }
     if (items.isEmpty()) return
     val spot = LocalSpot.current
+    val tv = isTv()
     PosterRow(stringResource(R.string.home_continue_watching)) {
             itemsIndexed(items, key = { _, it -> it.showKey }) { i, item ->
                 val episode = item.label()
                 val show = item.show()
+                val still = if (tv) load("still:${item.showKey}:${item.season}:${item.episodeNumber}") { item.still() ?: throw NoArtwork() }.value else null
                 MediaCard(
-                    item.mediaTitle, item.imageUrl, { open(Screen.Episodes(item.moduleId!!, item.detailHref!!, show, item)) }, Modifier.width(posterWidth).animateItem(),
+                    // Nothing until it's known, rather than the poster blinking past.
+                    item.mediaTitle, if (still is Load.Loading) null else (still as? Load.Ready)?.value ?: item.imageUrl, { open(Screen.Episodes(item.moduleId!!, item.detailHref!!, show, item)) }, Modifier.width(if (tv) 208.dp else posterWidth).animateItem(),
                     hero = "watching:${item.showKey}",
                     note = episode,
                     progress = (item.watchedSeconds / item.totalSeconds).toFloat().takeIf { item.totalSeconds > 0 },
-                    first = first && i == 0, onFocus = { spot(item.spot(episode)) },
+                    first = first && i == 0, wide = tv, onFocus = { spot(item.spot(episode)) },
                     onLongClick = { removing = item },
                 )
             }
@@ -242,14 +245,19 @@ fun ReadingRow(open: (Screen) -> Unit, first: Boolean = false) {
     }
     if (items.isEmpty()) return
     val spot = LocalSpot.current
+    val tv = isTv()
     PosterRow(stringResource(R.string.home_continue_reading)) {
             itemsIndexed(items, key = { _, it -> it.moduleId + it.mangaHref }) { i, item ->
+                val manga = SearchItem(item.title, item.imageUrl.orEmpty(), item.mangaHref)
+                val told = if (tv) load("mangaSpot:${item.moduleId}${item.mangaHref}") { mangaSpot(item.moduleId, manga) }.value else null
                 MediaCard(
-                    item.title, item.imageUrl, { open(Screen.Manga(item.moduleId, SearchItem(item.title, item.imageUrl.orEmpty(), item.mangaHref), resume = true)) }, Modifier.width(posterWidth).animateItem(),
+                    item.title, if (told is Load.Loading) null else (told as? Load.Ready)?.value?.picture ?: item.imageUrl,
+                    { open(Screen.Manga(item.moduleId, manga, resume = true)) }, Modifier.width(if (tv) 208.dp else posterWidth).animateItem(),
                     hero = "reading:${item.moduleId}${item.mangaHref}",
                     note = item.chapterName,
                     progress = (item.page + 1f) / item.totalPages,
-                    first = first && i == 0, onFocus = { spot(Spot(item.moduleId + item.mangaHref, item.title, item.chapterName, poster = item.imageUrl)) },
+                    first = first && i == 0, wide = tv,
+                    onFocus = { spot(Spot(item.moduleId + item.mangaHref, item.title, item.chapterName, poster = item.imageUrl, more = { mangaSpot(item.moduleId, manga, item.chapterName) })) },
                     onLongClick = { removing = item },
                 )
             }
