@@ -131,6 +131,8 @@ class PlayerState(context: Context, val player: ExoPlayer, private val subtitles
     var ended by mutableStateOf(false)
     var error by mutableStateOf<PlaybackException?>(null)
     var tracks by mutableStateOf(Tracks.EMPTY)
+    /** There is a picture, but none this device can decode: ExoPlayer runs on without one, and without an error. */
+    val pictureless get() = tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
     var speed by mutableFloatStateOf(1f)
     var position by mutableLongStateOf(player.currentPosition)
     var buffered by mutableLongStateOf(0)
@@ -458,6 +460,8 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
             }
         } else if (state.waiting) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), Color.White, strokeWidth = 3.dp)
+        } else if (state.pictureless) {
+            Text(stringResource(R.string.player_no_picture), Modifier.align(Alignment.Center).padding(32.dp), Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         }
         if (!tv && !failed) {
             flash?.let { forward ->

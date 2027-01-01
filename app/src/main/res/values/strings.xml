@@ -232,6 +232,7 @@
     </plurals>
     <string name="player_position">Position</string>
     <string name="player_failed">This stream didn\'t play. Try again, or go back and choose another.</string>
+    <string name="player_no_picture">This device can\'t show this video. Go back and choose another stream.</string>
     <string name="player_style">Subtitle Style</string>
     <string name="player_picture">Picture</string>
     <string name="player_fit">Fit</string>
