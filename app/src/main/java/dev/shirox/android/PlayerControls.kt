@@ -444,6 +444,20 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
                     onTap = { shown = !shown },
                 )
             })
+            // Its own, so it doesn't wait for a second tap as the rest of the picture does.
+            Box(Modifier.align(Alignment.Center).size(88.dp).pointerInput(Unit) {
+                detectTapGestures(
+                    onLongPress = { if (state.playing) state.boost(true) },
+                    onPress = {
+                        tryAwaitRelease()
+                        state.boost(false)
+                    },
+                    onTap = {
+                        press()
+                        shown = true
+                    },
+                )
+            })
         }
         AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(260))) {
             // Everything is at the bottom, and the picture is left alone above it.
