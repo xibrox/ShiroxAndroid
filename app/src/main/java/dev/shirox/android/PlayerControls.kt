@@ -363,7 +363,8 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
         // The error's own button takes it.
         if (state.error == null) runCatching { (if (shown) main else screen).requestFocus() }
     }
-    BackHandler(enabled = tv && shown && state.playing && state.error == null) { shown = false }
+    // Paused too, to look at the picture. At the end there is nothing behind them.
+    BackHandler(enabled = tv && shown && !state.ended && state.error == null) { shown = false }
 
     fun press() {
         state.toggle()
@@ -397,7 +398,8 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
                 when (event.key) {
                     Key.DirectionRight -> if (down) skip(true, native.repeatCount)
                     Key.DirectionLeft -> if (down) skip(false, native.repeatCount)
-                    Key.DirectionUp, Key.DirectionDown -> if (down) shown = true
+                    // Not for a key still held from hiding them.
+                    Key.DirectionUp, Key.DirectionDown -> if (down && native.repeatCount == 0) shown = true
                     // Acts as the key comes up, or the button that appears would be pressed by it too.
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> when {
                         down -> if (native.repeatCount > 0 && state.playing) state.boost(true)
@@ -500,7 +502,7 @@ fun PlayerControls(state: PlayerState, title: String, episode: String, poster: S
                 AnimatedVisibility(shown && !failed, enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 3 }, exit = fadeOut(tween(200)) + slideOutVertically(tween(240)) { it / 3 }) {
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.Bottom) {
                         PlayerTitle(title, episode, tint, Modifier.weight(1f).padding(bottom = 6.dp), if (upright) 2 else 1)
-                        if (!upright) Transport(state, tint, main, time, 60.dp, ::press, ::skip)
+                        if (!upright) Transport(state, tint, main, time, 60.dp, ::press, ::skip, hide = { shown = false }.takeIf { tv && segment == null && !state.ended })
                     }
                 }
                 AnimatedVisibility((shown || peek) && !failed, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) {
@@ -554,9 +556,15 @@ private fun PlayerTitle(title: String, episode: String, tint: ArtworkTint, modif
 }
 
 @Composable
-private fun Transport(state: PlayerState, tint: ArtworkTint, main: FocusRequester, time: FocusRequester, size: Dp, toggle: () -> Unit, skip: (Boolean) -> Unit) =
+private fun Transport(state: PlayerState, tint: ArtworkTint, main: FocusRequester, time: FocusRequester, size: Dp, toggle: () -> Unit, skip: (Boolean) -> Unit, hide: (() -> Unit)? = null) =
     // Without being told, the remote passes the time line: its middle is too far off to the side.
-    Row(Modifier.focusProperties { down = time }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    // Above these there is only the picture: up puts the controls away.
+    Row(
+        Modifier.focusProperties { down = time }.onPreviewKeyEvent {
+            (hide != null && it.key == Key.DirectionUp).also { up -> if (up && it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) hide?.invoke() }
+        },
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    ) {
         SkipKey(false) { skip(false) }
         TintButton(toggle, Modifier.focusRequester(main).press(), tint, size) { PlayIcon(state.playing, Modifier.size(size * 0.53f)) }
         SkipKey(true) { skip(true) }
